@@ -21,8 +21,10 @@ public partial class ModernSpawner
 
     private static readonly ILogger BehaviorLogger = LogFactory.GetLogger(typeof(SpawnerBehavior));
 
-    // Runtime only: when each callback last logged a failure, created on the first one.
+    // Runtime only: when each callback last logged a failure, created on the first one, and which callbacks
+    // have logged at all (one bit per BehaviorCallback), so the tick array holds only real ticks.
     private long[] _behaviorErrorLoggedAt;
+    private int _behaviorErrorLoggedMask;
 
     /// <summary>The attached behaviour instance, or null: none is set, or the stored name is not registered.</summary>
     [CommandProperty(AccessLevel.GameMaster)]
@@ -208,6 +210,7 @@ public partial class ModernSpawner
     {
         Behavior = behavior;
         _behaviorErrorLoggedAt = null;
+        _behaviorErrorLoggedMask = 0;
         CallBehavior(behavior, BehaviorCallback.Attached, null, null, null);
     }
 
@@ -325,21 +328,17 @@ public partial class ModernSpawner
     private void ReportBehaviorError(SpawnerBehavior behavior, BehaviorCallback callback, Exception e)
     {
         var now = Core.TickCount;
-        var loggedAt = _behaviorErrorLoggedAt;
-        if (loggedAt == null)
-        {
-            // Long.MinValue marks a callback that has not logged yet; a tick count of 0 is a real time.
-            loggedAt = _behaviorErrorLoggedAt = new long[(int)BehaviorCallback.Count];
-            Array.Fill(loggedAt, long.MinValue);
-        }
-
+        var loggedAt = _behaviorErrorLoggedAt ??= new long[(int)BehaviorCallback.Count];
         var index = (int)callback;
-        if (loggedAt[index] != long.MinValue && now - loggedAt[index] < BehaviorErrorLogIntervalMs)
+        var bit = 1 << index;
+
+        if ((_behaviorErrorLoggedMask & bit) != 0 && now - loggedAt[index] < BehaviorErrorLogIntervalMs)
         {
             return;
         }
 
         loggedAt[index] = now;
+        _behaviorErrorLoggedMask |= bit;
         BehaviorLogger.Error(
             e,
             "Behaviour {Type} threw in {Callback} on spawner {Serial}",
