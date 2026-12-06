@@ -227,12 +227,17 @@ public sealed class ScriptPropertyPath
         SpawnerAudit.ResetLinks();
         var owner = WalkToOwner(chain, root);
 
-        if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
+        // A number or boolean into a numeric or boolean leaf is converted and written without boxing. Anything
+        // else, and every failure (which needs the error text), takes the boxed path below.
+        if (!TryWriteTyped(chain, owner, value))
         {
-            throw Error($"cannot assign to '{Display}': {conversionError}");
-        }
+            if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
+            {
+                throw Error($"cannot assign to '{Display}': {conversionError}");
+            }
 
-        chain.LeafSetter(owner, converted);
+            chain.LeafSetter(owner, converted);
+        }
 
         if (frame != null)
         {
@@ -242,6 +247,28 @@ public sealed class ScriptPropertyPath
                 SpawnerAudit.Action(frame, "set", subject, $"{Display} = {value}");
             }
         }
+    }
+
+    private static bool TryWriteTyped(Chain chain, object owner, in ScriptValue value)
+    {
+        if (value.Kind is not (ScriptValueKind.Number or ScriptValueKind.Boolean))
+        {
+            return false;
+        }
+
+        if (chain.BooleanSetter != null)
+        {
+            chain.BooleanSetter(owner, value.Number != 0);
+            return true;
+        }
+
+        if (chain.NumberSetter != null && ScriptConvert.NumberFits(value.Number, chain.LeafTypeCode))
+        {
+            chain.NumberSetter(owner, value.Number);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -527,6 +554,14 @@ public sealed class ScriptPropertyPath
         /// <summary>Sets the leaf on its owner; write chains only.</summary>
         public Action<object, object> LeafSetter { get; private init; }
 
+        /// <summary>Sets a numeric leaf from an already range-checked number; null for other leaf types.</summary>
+        public Action<object, double> NumberSetter { get; private init; }
+
+        /// <summary>Sets a boolean leaf; null for other leaf types.</summary>
+        public Action<object, bool> BooleanSetter { get; private init; }
+
+        public TypeCode LeafTypeCode => Type.GetTypeCode(LeafType);
+
         public Dictionary<long, object> EnumBoxes { get; private init; }
 
         public static Chain Failed(Type rootType, AccessLevel level, string error) =>
@@ -604,6 +639,12 @@ public sealed class ScriptPropertyPath
                     : null,
                 OwnerGetter = (access & PropertyAccess.Write) != 0 ? CompileOwnerGetter(rootType, properties) : null,
                 LeafSetter = (access & PropertyAccess.Write) != 0 ? CompileLeafSetter(rootType, properties) : null,
+                NumberSetter = (access & PropertyAccess.Write) != 0 && IsTypedNumeric(leafType)
+                    ? CompileTypedSetter<double>(rootType, properties)
+                    : null,
+                BooleanSetter = (access & PropertyAccess.Write) != 0 && leafType == typeof(bool)
+                    ? CompileTypedSetter<bool>(rootType, properties)
+                    : null,
                 EnumBoxes = kind == LeafKind.Enum ? new Dictionary<long, object>() : null
             };
         }
@@ -672,6 +713,23 @@ public sealed class ScriptPropertyPath
 
             return Expression.Lambda<OwnerWalker>(Expression.Block(typeof(WalkResult), variables, body), root, result)
                 .Compile();
+        }
+
+        private static bool IsTypedNumeric(Type type) => !type.IsEnum && type != typeof(decimal) && IsNumericType(type);
+
+        private static Action<object, T> CompileTypedSetter<T>(Type rootType, PropertyInfo[] properties)
+        {
+            var owner = Expression.Parameter(typeof(object), "owner");
+            var value = Expression.Parameter(typeof(T), "value");
+            var leaf = properties[^1];
+            var ownerType = properties.Length > 1 ? properties[^2].PropertyType : rootType;
+
+            var assign = Expression.Assign(
+                Expression.Property(Expression.Convert(owner, ownerType), leaf),
+                Expression.Convert(value, leaf.PropertyType)
+            );
+
+            return Expression.Lambda<Action<object, T>>(assign, owner, value).Compile();
         }
 
         private static Action<object, object> CompileLeafSetter(Type rootType, PropertyInfo[] properties)

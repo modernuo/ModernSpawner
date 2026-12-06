@@ -343,39 +343,56 @@ public static class ScriptConvert
     /// </summary>
     private static bool TryNumberTo(double number, Type target, out object result)
     {
-        result = null;
+        var typeCode = Type.GetTypeCode(target);
+        if (!NumberFits(number, typeCode))
+        {
+            result = null;
+            return false;
+        }
+
+        result = typeCode switch
+        {
+            TypeCode.Double  => number,
+            TypeCode.Single  => (float)number,
+            TypeCode.Decimal => (decimal)number,
+            TypeCode.SByte   => (sbyte)number,
+            TypeCode.Byte    => (byte)number,
+            TypeCode.Int16   => (short)number,
+            TypeCode.UInt16  => (ushort)number,
+            TypeCode.Int32   => (int)number,
+            TypeCode.UInt32  => (uint)number,
+            TypeCode.Int64   => (long)number,
+            _                => (ulong)number
+        };
+
+        return true;
+    }
+
+    /// <summary>
+    /// True when <paramref name="number" /> converts to the numeric type with <paramref name="typeCode" /> under
+    /// spec §5.5: in range, and integral for an integral type. Does not allocate.
+    /// </summary>
+    internal static bool NumberFits(double number, TypeCode typeCode)
+    {
         if (double.IsNaN(number))
         {
             return false;
         }
 
-        var typeCode = Type.GetTypeCode(target);
-        if (typeCode is TypeCode.Double)
+        switch (typeCode)
         {
-            result = number;
-            return true;
-        }
-
-        if (typeCode is TypeCode.Single)
-        {
-            if (Math.Abs(number) > float.MaxValue && !double.IsInfinity(number))
-            {
-                return false;
-            }
-
-            result = (float)number;
-            return true;
-        }
-
-        if (typeCode is TypeCode.Decimal)
-        {
-            if (double.IsInfinity(number) || Math.Abs(number) >= 7.9e28)
-            {
-                return false;
-            }
-
-            result = (decimal)number;
-            return true;
+            case TypeCode.Double:
+                {
+                    return true;
+                }
+            case TypeCode.Single:
+                {
+                    return !(Math.Abs(number) > float.MaxValue) || double.IsInfinity(number);
+                }
+            case TypeCode.Decimal:
+                {
+                    return !double.IsInfinity(number) && !(Math.Abs(number) >= 7.9e28);
+                }
         }
 
         if (number != Math.Floor(number))
@@ -383,20 +400,18 @@ public static class ScriptConvert
             return false;
         }
 
-        result = typeCode switch
+        return typeCode switch
         {
-            TypeCode.SByte when number is >= sbyte.MinValue and <= sbyte.MaxValue     => (sbyte)number,
-            TypeCode.Byte when number is >= byte.MinValue and <= byte.MaxValue        => (byte)number,
-            TypeCode.Int16 when number is >= short.MinValue and <= short.MaxValue     => (short)number,
-            TypeCode.UInt16 when number is >= ushort.MinValue and <= ushort.MaxValue  => (ushort)number,
-            TypeCode.Int32 when number is >= int.MinValue and <= int.MaxValue         => (int)number,
-            TypeCode.UInt32 when number is >= uint.MinValue and <= uint.MaxValue      => (uint)number,
-            TypeCode.Int64 when number >= -TwoPow63 && number < TwoPow63              => (long)number,
-            TypeCode.UInt64 when number >= 0 && number < TwoPow64                     => (ulong)number,
-            _                                                                         => null
+            TypeCode.SByte  => number is >= sbyte.MinValue and <= sbyte.MaxValue,
+            TypeCode.Byte   => number is >= byte.MinValue and <= byte.MaxValue,
+            TypeCode.Int16  => number is >= short.MinValue and <= short.MaxValue,
+            TypeCode.UInt16 => number is >= ushort.MinValue and <= ushort.MaxValue,
+            TypeCode.Int32  => number is >= int.MinValue and <= int.MaxValue,
+            TypeCode.UInt32 => number is >= uint.MinValue and <= uint.MaxValue,
+            TypeCode.Int64  => number >= -TwoPow63 && number < TwoPow63,
+            TypeCode.UInt64 => number >= 0 && number < TwoPow64,
+            _               => false
         };
-
-        return result != null;
     }
 
     private static bool TryEnumFromNumber(double number, Type target, out object result)

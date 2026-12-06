@@ -76,6 +76,39 @@ public sealed class ScriptPerfTests : IDisposable
 
     [Fact]
     [Trait("Category", "Perf")]
+    public void EntrySpawnScript_DoesNotAllocate()
+    {
+        var script = ScriptCompiler.Compile(SpawnScript, ScriptKind.EntrySpawn);
+        Assert.True(script.IsValid);
+
+        var target = new Item(0xEED);
+        try
+        {
+            Assert.Equal(ScriptResult.Completed, ScriptRunner.Run(script, _spawner, null, target, null));
+
+            var completed = 0;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < Iterations; i++)
+            {
+                if (ScriptRunner.Run(script, _spawner, null, target, null) == ScriptResult.Completed)
+                {
+                    completed++;
+                }
+            }
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Equal(Iterations, completed);
+            Assert.Equal(0L, allocated);
+        }
+        finally
+        {
+            target.Delete();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Perf")]
     public void EntrySpawnScript_Benchmark()
     {
         if (Environment.GetEnvironmentVariable(PerfEnvironmentVariable) != "1")
