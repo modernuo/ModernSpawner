@@ -208,7 +208,7 @@ public class SpawnerJsonRoundTripTests
                     Condition = new ConditionData
                     {
                         Expression = "isNight() && playersNearby(15) > 0",
-                        Description = "Only at night with players"
+                        Editor = "import:gm/0x1"
                     },
                     OnBeforeSpawn = "Loot.Clear()",
                     OnAfterSpawn = "Loot.Add(\"Gold\", 500)"
@@ -222,7 +222,7 @@ public class SpawnerJsonRoundTripTests
         var entry = restored.Entries[0];
         Assert.NotNull(entry.Condition);
         Assert.Equal("isNight() && playersNearby(15) > 0", entry.Condition.Expression);
-        Assert.Equal("Only at night with players", entry.Condition.Description);
+        Assert.Equal("import:gm/0x1", entry.Condition.Editor);
         Assert.Equal("Loot.Clear()", entry.OnBeforeSpawn);
         Assert.Equal("Loot.Add(\"Gold\", 500)", entry.OnAfterSpawn);
     }

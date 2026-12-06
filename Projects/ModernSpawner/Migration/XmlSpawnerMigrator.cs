@@ -27,7 +27,7 @@ public static class XmlSpawnerMigrator
     /// </summary>
     public static void Initialize()
     {
-        CommandSystem.Register("ImportXmlSpawners", AccessLevel.Administrator, ImportXmlSpawners_OnCommand);
+        CommandSystem.Register("ImportXmlSpawners", ModernSpawnerAccess.ImportExport, ImportXmlSpawners_OnCommand);
     }
 
     [Usage("ImportXmlSpawners <path to xml file>")]

@@ -144,6 +144,22 @@ public class SpawnerExportGump : DynamicGump
 
     public override void OnResponse(NetState state, in RelayInfo info)
     {
+        if (!ModernSpawnerAccess.CanOpen(state.Mobile))
+        {
+            return;
+        }
+
+        // Every button here works with the export folder, so the whole gump answers only at the import/export level.
+        if (!ModernSpawnerAccess.CanImportExport(state.Mobile))
+        {
+            if (info.ButtonID != ButtonId_Cancel)
+            {
+                state.Mobile.SendMessage(0x22, "You do not have access to import or export spawners.");
+            }
+
+            return;
+        }
+
         if (_spawner.Deleted && info.ButtonID != ButtonId_Cancel)
         {
             return;
@@ -363,6 +379,22 @@ public class SpawnerImportGump : DynamicGump
 
     public override void OnResponse(NetState state, in RelayInfo info)
     {
+        if (!ModernSpawnerAccess.CanOpen(state.Mobile))
+        {
+            return;
+        }
+
+        // Every button here works with the export folder, so the whole gump answers only at the import/export level.
+        if (!ModernSpawnerAccess.CanImportExport(state.Mobile))
+        {
+            if (info.ButtonID != ButtonId_Cancel)
+            {
+                state.Mobile.SendMessage(0x22, "You do not have access to import or export spawners.");
+            }
+
+            return;
+        }
+
         if (_spawner.Deleted && info.ButtonID != ButtonId_Cancel)
         {
             return;

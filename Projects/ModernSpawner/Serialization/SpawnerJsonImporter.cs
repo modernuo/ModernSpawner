@@ -253,6 +253,7 @@ public static class SpawnerJsonImporter
         );
         entry.SetScriptFromImport(EntryScriptHook.Spawn, entryData.OnAfterSpawn, entryData.OnAfterSpawnEditor);
         entry.SetScriptFromImport(EntryScriptHook.Death, onDespawnScript, entryData.OnDespawnEditor);
+        entry.SetScriptFromImport(EntryScriptHook.Condition, entryData.Condition?.Expression, entryData.Condition?.Editor);
         entry.Subgroup = entryData.Subgroup;
     }
 

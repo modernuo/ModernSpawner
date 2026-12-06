@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Server.Gumps;
@@ -49,7 +50,6 @@ public class ConditionBuilderGump : DynamicGump
     private const int ButtonId_AddKarmaHigh = 14;
     private const int ButtonId_AddCancel = 15;
     private const int ButtonId_AddRandom = 16;
-    private const int ButtonId_AddSpawnCount = 17;
 
     // Logic buttons
     private const int ButtonId_LogicAnd = 30;
@@ -57,6 +57,18 @@ public class ConditionBuilderGump : DynamicGump
 
     // Delete condition base
     private const int ButtonId_DeleteBase = 200;
+
+    // trigMob is nil on a timed or manual cycle, so its pieces guard it.
+    private static readonly ConditionPart _night = new(ConditionPartType.Function, "isNight()", "Is Night");
+    private static readonly ConditionPart _day = new(ConditionPartType.Function, "isDay()", "Is Day");
+    private static readonly ConditionPart _playersNearby =
+        new(ConditionPartType.Comparison, "playersNearby(20) > 0", "Players within 20 tiles");
+    private static readonly ConditionPart _karmaLow =
+        new(ConditionPartType.Comparison, "trigMob and trigMob.Karma < 0", "Triggering mobile has negative karma");
+    private static readonly ConditionPart _karmaHigh =
+        new(ConditionPartType.Comparison, "trigMob and trigMob.Karma > 0", "Triggering mobile has positive karma");
+    private static readonly ConditionPart _random = new(ConditionPartType.Function, "random(1, 100) > 50", "50% chance");
+    private static readonly ConditionPart _cancel = new(ConditionPartType.Action, "cancel()", "Cancel spawn");
 
     public override bool Singleton => true;
 
@@ -159,17 +171,16 @@ public class ConditionBuilderGump : DynamicGump
         builder.AddLabel(195, y + 3, 0x384, "Karma > 0");
         y += 28;
 
-        // Row 3: Spawn conditions
-        builder.AddButton(20, y, 0xFA5, 0xFA7, ButtonId_AddSpawnCount);
-        builder.AddLabel(55, y + 3, 0x384, "Spawn Count Check");
+        // Row 3: Chance, and cancel() where the target can call it (OnBeforeSpawn)
+        builder.AddButton(20, y, 0xFA5, 0xFA7, ButtonId_AddRandom);
+        builder.AddLabel(55, y + 3, 0x384, "Random Value");
 
-        builder.AddButton(200, y, 0xFA5, 0xFA7, ButtonId_AddRandom);
-        builder.AddLabel(235, y + 3, 0x384, "Random Value");
-        y += 28;
+        if (CanCancel(_target))
+        {
+            builder.AddButton(200, y, 0xFA5, 0xFA7, ButtonId_AddCancel);
+            builder.AddLabel(235, y + 3, 0x384, "Cancel Spawn");
+        }
 
-        // Row 4: Action conditions
-        builder.AddButton(20, y, 0xFA5, 0xFA7, ButtonId_AddCancel);
-        builder.AddLabel(55, y + 3, 0x384, "Cancel Spawn");
         y += 35;
 
         // --- Logic Section ---
@@ -220,6 +231,11 @@ public class ConditionBuilderGump : DynamicGump
 
     public override void OnResponse(NetState state, in RelayInfo info)
     {
+        if (!ModernSpawnerAccess.CanOpen(state.Mobile))
+        {
+            return;
+        }
+
         if (_spawner.Deleted)
         {
             return;
@@ -245,35 +261,36 @@ public class ConditionBuilderGump : DynamicGump
                 break;
 
             case ButtonId_AddTimeNight:
-                _conditions.Add(new ConditionPart(ConditionPartType.Function, "isNight()", "Is Night"));
+                _conditions.Add(_night);
                 break;
 
             case ButtonId_AddTimeDay:
-                _conditions.Add(new ConditionPart(ConditionPartType.Function, "isDay()", "Is Day"));
+                _conditions.Add(_day);
                 break;
 
             case ButtonId_AddPlayersNearby:
-                _conditions.Add(new ConditionPart(ConditionPartType.Comparison, "playersNearby(20) > 0", "Players within 20 tiles"));
+                _conditions.Add(_playersNearby);
                 break;
 
             case ButtonId_AddKarmaLow:
-                _conditions.Add(new ConditionPart(ConditionPartType.Comparison, "trigMob.Karma < 0", "Triggering mobile has negative karma"));
+                _conditions.Add(_karmaLow);
                 break;
 
             case ButtonId_AddKarmaHigh:
-                _conditions.Add(new ConditionPart(ConditionPartType.Comparison, "trigMob.Karma > 0", "Triggering mobile has positive karma"));
-                break;
-
-            case ButtonId_AddSpawnCount:
-                _conditions.Add(new ConditionPart(ConditionPartType.Comparison, "spawner.SpawnedCount < spawner.Count", "Not at max spawns"));
+                _conditions.Add(_karmaHigh);
                 break;
 
             case ButtonId_AddRandom:
-                _conditions.Add(new ConditionPart(ConditionPartType.Function, "random(1, 100) > 50", "50% chance"));
+                _conditions.Add(_random);
                 break;
 
             case ButtonId_AddCancel:
-                _conditions.Add(new ConditionPart(ConditionPartType.Action, "cancel()", "Cancel spawn"));
+                // Hidden where it cannot be called; a forged reply for it adds nothing.
+                if (CanCancel(_target))
+                {
+                    _conditions.Add(_cancel);
+                }
+
                 break;
 
             case ButtonId_LogicAnd:
@@ -298,6 +315,29 @@ public class ConditionBuilderGump : DynamicGump
         }
 
         from.SendGump(new ConditionBuilderGump(_spawner, _entry, _target, _conditions));
+    }
+
+    /// <summary>Whether the builder's scripts for <paramref name="target" /> may call <c>cancel()</c>: only spawner scripts.</summary>
+    private static bool CanCancel(ConditionBuilderTarget target) => target == ConditionBuilderTarget.Spawner;
+
+    /// <summary>
+    /// Each piece the builder can add for <paramref name="target" />: its expression, and whether it is an action
+    /// (a statement) rather than a condition.
+    /// </summary>
+    internal static List<(string Expression, bool IsAction)> Pieces(ConditionBuilderTarget target)
+    {
+        var pieces = new List<(string, bool)>();
+        foreach (var part in (ReadOnlySpan<ConditionPart>)[_night, _day, _playersNearby, _karmaLow, _karmaHigh, _random])
+        {
+            pieces.Add((part.Expression, false));
+        }
+
+        if (CanCancel(target))
+        {
+            pieces.Add((_cancel.Expression, true));
+        }
+
+        return pieces;
     }
 
     private void ApplyExpression(Mobile from)

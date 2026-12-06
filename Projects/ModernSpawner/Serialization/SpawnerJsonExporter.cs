@@ -144,6 +144,16 @@ public static class SpawnerJsonExporter
             entryData.OnDespawnEditor = entry.GetScriptEditor(EntryScriptHook.Death);
         }
 
+        var condition = entry.GetScriptSource(EntryScriptHook.Condition);
+        if (!string.IsNullOrEmpty(condition))
+        {
+            entryData.Condition = new ConditionData
+            {
+                Expression = condition,
+                Editor = entry.GetScriptEditor(EntryScriptHook.Condition)
+            };
+        }
+
         return entryData;
     }
 

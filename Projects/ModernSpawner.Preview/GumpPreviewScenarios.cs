@@ -39,9 +39,12 @@ public static class GumpPreviewScenarios
             cases.Add((gump, Full));
         }
 
-        // States reached only through a button: the second settings tab opened first, the second trigger page.
+        // States reached only through a button: the second settings tab opened first, the second trigger page,
+        // and the script gumps re-opened on their second page (a refused save or a help button there).
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorTab));
         cases.Add((nameof(TriggerConfigGump), FullPage2));
+        cases.Add((nameof(ScriptsConfigGump), FullPage2));
+        cases.Add((nameof(SpawnerEntryWizardGump), FullPage2));
         return cases;
     }
 
@@ -58,7 +61,8 @@ public static class GumpPreviewScenarios
     }
 
     /// <summary>
-    /// The largest realistic spawner: many entries, a long name and notes, six triggers, every script.
+    /// The largest realistic spawner: many entries, a long name and notes, six triggers, every script, multi-line
+    /// scripts and an entry condition.
     /// </summary>
     public static ModernSpawner CreateFull(Point3D location, Map map)
     {
@@ -78,10 +82,22 @@ public static class GumpPreviewScenarios
         spawner.AddTriggerDefinition("proximity:12:true:false:5:0");
         spawner.AddTriggerDefinition("kill:3:false:true:any:false:0");
         spawner.AddTriggerDefinition("proximity:4:true");
-        spawner.SetScriptFromImport(SpawnerScriptHook.Activate, "broadcast(\"The gate opens\")", null);
+        spawner.SetScriptFromImport(
+            SpawnerScriptHook.Activate,
+            "broadcast(\"The gate opens\")\nspawner.Notes = \"Gate open\"",
+            null
+        );
         spawner.SetScriptFromImport(SpawnerScriptHook.Deactivate, "broadcast(\"The gate closes\")", null);
         spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, "if spawner.Count >= 6 then cancel() end", null);
         spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, "sound(0x1F5)", null);
+
+        var entry = spawner.ModernEntries[0];
+        entry.SetScriptFromImport(
+            EntryScriptHook.Spawn,
+            "target.Name = \"a gate rabbit\"\ntarget.Hue = 0x481\nsound(0x1F5)",
+            null
+        );
+        entry.SetScriptFromImport(EntryScriptHook.Condition, "playersNearby(30) < 5", null);
         return spawner;
     }
 
@@ -93,10 +109,14 @@ public static class GumpPreviewScenarios
         return gumpName switch
         {
             nameof(ModernSpawnerGump)      => new ModernSpawnerGump(spawner, full ? entry : null),
-            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario == FullBehaviorTab),
-            nameof(SpawnerEntryWizardGump) => new SpawnerEntryWizardGump(spawner, entry),
+            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario == FullBehaviorTab)
+            {
+                // Sending sets this from the viewer; the full layouts check the button too.
+                ShowImportExport = full
+            },
+            nameof(SpawnerEntryWizardGump) => new SpawnerEntryWizardGump(spawner, entry, null, scenario == FullPage2 ? 2 : 1),
             nameof(TriggerConfigGump)      => new TriggerConfigGump(spawner, scenario == FullPage2 ? 1 : 0),
-            nameof(ScriptsConfigGump)      => new ScriptsConfigGump(spawner),
+            nameof(ScriptsConfigGump)      => new ScriptsConfigGump(spawner, null, scenario == FullPage2 ? 2 : 1),
             nameof(ConditionBuilderGump)   => new ConditionBuilderGump(spawner, entry, ConditionBuilderTarget.Spawner),
             nameof(PropertyBuilderGump)    => new PropertyBuilderGump(spawner, entry),
             nameof(SpawnerExportGump)      => full

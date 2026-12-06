@@ -108,6 +108,22 @@
       "ruleArguments": [
         ""
       ]
+    },
+    {
+      "name": "ConditionScript",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "ConditionScriptEditor",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
     }
   ]
 }

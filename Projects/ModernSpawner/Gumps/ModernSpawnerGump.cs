@@ -134,7 +134,18 @@ public class ModernSpawnerGump : DynamicGump
                 builder.AddLabel(5, y + 44 + offset, 0x35E, "OnSpawn");
                 builder.AddImageTiled(60, y + 44 + offset, 370, 23, 0xA40);
                 builder.AddImageTiled(61, y + 45 + offset, 368, 21, 0xBBC);
-                ScriptGumpSave.AddScriptField(ref builder, 64, y + 45 + offset, 363, 21, textIndex + 5, entry.GetScriptSource(EntryScriptHook.Spawn));
+                // One line fits here; a longer script is edited in the wizard's six-line field.
+                var onSpawn = entry.GetScriptSource(EntryScriptHook.Spawn);
+                if (ScriptGumpSave.IsSingleLine(onSpawn))
+                {
+                    builder.AddTextEntryLimited(
+                        64, y + 45 + offset, 363, 21, 0, textIndex + 5, onSpawn, ScriptGumpSave.MaxFieldLength
+                    );
+                }
+                else
+                {
+                    builder.AddHtml(64, y + 46 + offset, 363, 20, "too long for this row: see the entry wizard", "#A0A0A0");
+                }
 
                 // Row 4: Positioning Rule & Spawn Group + Wizard button
                 builder.AddLabel(5, y + 66 + offset, 0x35E, "PosRule");
@@ -282,7 +293,8 @@ public class ModernSpawnerGump : DynamicGump
                 }
 
                 // A new entry whose script is refused is not created at all.
-                if (entryIndex >= ocount && !ScriptGumpSave.CanCreateEntryWith("OnSpawn", onSpawnEntry, from, report))
+                if (entryIndex >= ocount
+                    && !ScriptGumpSave.CanCreateEntryWith(EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report))
                 {
                     return;
                 }
@@ -331,7 +343,11 @@ public class ModernSpawnerGump : DynamicGump
                     entry.Properties = propsEntry.Trim();
                 }
 
-                ScriptGumpSave.SaveEntry(entry, EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report);
+                // The one-line field is only drawn for a one-line script; a multi-line one is the wizard's to edit.
+                if (ScriptGumpSave.IsSingleLine(entry.GetScriptSource(EntryScriptHook.Spawn)))
+                {
+                    ScriptGumpSave.SaveEntry(entry, EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report);
+                }
 
                 if (posRuleEntry != null)
                 {
@@ -362,6 +378,11 @@ public class ModernSpawnerGump : DynamicGump
 
     public override void OnResponse(NetState state, in RelayInfo info)
     {
+        if (!ModernSpawnerAccess.CanOpen(state.Mobile))
+        {
+            return;
+        }
+
         if (_spawner.Deleted)
         {
             return;

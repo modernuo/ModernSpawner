@@ -356,17 +356,17 @@ public partial class ModernSpawner : Spawner
         return clone;
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner()
     {
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner(string spawnedName) : base(spawnedName)
     {
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner(
         int amount, int minDelay, int maxDelay, int team, Rectangle3D spawnBounds = default,
         params ReadOnlySpan<string> spawnedNames
@@ -381,7 +381,7 @@ public partial class ModernSpawner : Spawner
     {
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner(
         int amount, TimeSpan minDelay, TimeSpan maxDelay, int team = 0, Rectangle3D spawnBounds = default,
         params ReadOnlySpan<string> spawnedNames
@@ -1016,6 +1016,29 @@ public partial class ModernSpawner : Spawner
         return GetSpawnPosition(spawned, map);
     }
 
+    /// <summary>
+    /// Evaluates the entry's condition before each attempt to spawn from it, on every spawn path. An entry
+    /// with no condition costs one null check; false, a runtime failure or an invalid stored source skips the
+    /// attempt, which <see cref="SpawnEntry" /> then backs off like any failed placement (rulings P1, P2).
+    /// </summary>
+    /// <param name="entry">The entry about to spawn.</param>
+    /// <returns>False to skip this attempt.</returns>
+    protected override bool OnBeforeSpawn(SpawnerEntry entry)
+    {
+        if (entry is not ModernSpawnerEntry modern ||
+            string.IsNullOrEmpty(modern.GetScriptSource(EntryScriptHook.Condition)))
+        {
+            return true;
+        }
+
+        return ScriptRunner.EvaluateCondition(
+            modern.GetScript(EntryScriptHook.Condition),
+            this,
+            modern,
+            _cycleTriggeringMobile
+        );
+    }
+
     /// <inheritdoc />
     protected override void OnSpawned(SpawnerEntry entry, ISpawnable spawned)
     {
@@ -1390,7 +1413,7 @@ public partial class ModernSpawner : Spawner
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (from.AccessLevel >= AccessLevel.Developer)
+        if (ModernSpawnerAccess.CanOpen(from))
         {
             from.SendGump(new ModernSpawnerGump(this));
         }

@@ -151,13 +151,14 @@ public class PropertyValueData
     public string Description { get; set; }
 }
 
+/// <summary>An entry's condition script and its last editor.</summary>
 public class ConditionData
 {
     [JsonPropertyName("expression")]
     public string Expression { get; set; }
 
-    [JsonPropertyName("description")]
-    public string Description { get; set; }
+    [JsonPropertyName("editor")]
+    public string Editor { get; set; }
 }
 
 public class TriggerData
