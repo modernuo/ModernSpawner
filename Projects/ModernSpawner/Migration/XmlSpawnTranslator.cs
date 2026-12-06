@@ -38,11 +38,12 @@ internal sealed class XmlTranslationState
 /// <summary>
 /// Translates XmlSpawner2 spawn strings to ModernSpawner entries: literal properties, constructor arguments and a
 /// Tier-1 spawn script for the keyword values (<c>RND</c>, <c>RNDLIST</c>, <c>INC</c>, …) and object modifiers
-/// (<c>ADD</c>, <c>MSG</c>, <c>DELETE</c>, …). What has no faithful translation is listed as untranslated
+/// (<c>ADD</c>, <c>MSG</c>, <c>DELETE</c>, …), keyword entries as action entries and <c>#CONDITION</c> as the entry
+/// condition (<c>XmlSpawnTranslator.Keywords.cs</c>). What has no faithful translation is listed as untranslated
 /// (<c>dev-docs/xmlspawner-migration.md</c> §4–§5); every emitted script is compiled, and one that does not compile
 /// is dropped as a single untranslated piece.
 /// </summary>
-public static class XmlSpawnTranslator
+public static partial class XmlSpawnTranslator
 {
     internal const string PositioningPrefixReason = "positioning prefix not translated yet";
 
@@ -73,44 +74,37 @@ public static class XmlSpawnTranslator
         if (!XmlSpawnParser.TryParse(spawnString, out var parsed, out var parseError))
         {
             state.Untranslate(spawnString ?? "", parseError);
-            return Build(state, null, null, null, null);
+            return Build(state, null, null, null, null, null);
         }
 
         var raw = parsed.Raw.Trim();
 
+        if (TryTranslateKeywordEntry(parsed, raw, state, out var keywordEntry))
+        {
+            return keywordEntry;
+        }
+
         if (parsed.TypeName.Contains('{', StringComparison.Ordinal))
         {
             state.Untranslate(raw, "{...} substitution in the type name not translated");
-            return Build(state, null, null, null, null);
+            return Build(state, null, null, null, null, null);
         }
 
         var type = AssemblyHandler.FindTypeByName(parsed.TypeName);
         if (type == null)
         {
-            state.Untranslate(raw, "unknown type");
-            return Build(state, null, null, null, null);
+            // An all-uppercase head is an XmlSpawner keyword this translator does not know.
+            state.Untranslate(raw, IsKeywordName(parsed.TypeName) ? $"{parsed.TypeName} not translated" : "unknown type");
+            return Build(state, null, null, null, null, null);
         }
 
-        foreach (var prefix in parsed.Prefixes)
-        {
-            // #CONDITION has its own translation; the rest choose a position, which entries do not express yet.
-            state.Untranslate(
-                prefix.Raw.Trim(),
-                prefix.Name == "#CONDITION" ? "#CONDITION not translated yet" : PositioningPrefixReason
-            );
-        }
-
-        if (parsed.NoSurface)
-        {
-            state.Untranslate("*", PositioningPrefixReason);
-        }
-
+        var condition = TranslatePrefixes(parsed, state);
         var parameters = TranslateParameters(parsed, state);
 
         if (!XmlSpawnParser.TryParseModifiers(parsed.Segments, 0, out var modifiers, out var modifierError))
         {
             state.Untranslate(raw, modifierError);
-            return Build(state, parsed.TypeName, parameters, null, null);
+            return Build(state, parsed.TypeName, parameters, null, null, condition);
         }
 
         var props = new List<string>();
@@ -118,7 +112,8 @@ public static class XmlSpawnTranslator
         MapModifiers(modifiers, new XmlModifierTarget(TargetRoot, type, false, props, null), state, lines);
 
         var script = CompileOrUntranslate(lines, ScriptKind.EntrySpawn, state);
-        return Build(state, parsed.TypeName, parameters, props.Count > 0 ? string.Join(" ", props) : null, script);
+        var properties = props.Count > 0 ? string.Join(" ", props) : null;
+        return Build(state, parsed.TypeName, parameters, properties, script, condition);
     }
 
     /// <summary>
@@ -254,7 +249,8 @@ public static class XmlSpawnTranslator
     {
         if (target.Group != null)
         {
-            state.Untranslate(m.Raw, $"{m.Name} inside an {target.Group} group not translated");
+            var article = target.Group == "GIVE" ? "a" : "an";
+            state.Untranslate(m.Raw, $"{m.Name} inside {article} {target.Group} group not translated");
             return;
         }
 
@@ -300,7 +296,20 @@ public static class XmlSpawnTranslator
         var inner = new List<string>();
         MapModifiers(item.Modifiers, new XmlModifierTarget(local, itemType, true, props, m.Name), state, inner);
 
-        var action = m.Name == "EQUIP" ? "equip" : "add";
+        var action = m.Name switch
+        {
+            "EQUIP" => "equip",
+            "GIVE"  => "give",
+            _       => "add"
+        };
+
+        // give() returns nil when the item stacked onto one already in the pack: nothing is left to set.
+        if (m.Name == "GIVE" && inner.Count > 0)
+        {
+            inner.Insert(0, $"if {local} then");
+            inner.Add("end");
+        }
+
         var create = props.Count > 0
             ? $"local {local} = {action}({target.Root}, {Quote(item.TypeName)}, {Quote(string.Join(" ", props))})"
             : $"local {local} = {action}({target.Root}, {Quote(item.TypeName)})";
@@ -851,7 +860,8 @@ public static class XmlSpawnTranslator
         value.Length == 0 || value.Contains(' ', StringComparison.Ordinal) ? $"\"{value}\"" : value;
 
     private static XmlEntryTranslation Build(
-        XmlTranslationState state, string typeName, string parameters, string properties, string spawnScript
+        XmlTranslationState state, string typeName, string parameters, string properties, string spawnScript,
+        string conditionScript
     )
     {
         var translation = new XmlEntryTranslation
@@ -859,7 +869,8 @@ public static class XmlSpawnTranslator
             TypeName = typeName,
             Parameters = parameters,
             Properties = properties,
-            SpawnScript = spawnScript
+            SpawnScript = spawnScript,
+            ConditionScript = conditionScript
         };
 
         translation.Untranslated.AddRange(state.Untranslated);

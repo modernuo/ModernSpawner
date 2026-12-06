@@ -159,7 +159,7 @@ Condition grammar (`BaseXmlSpawner.TestItemProperty` family): `prop op value` wi
 
 | XmlSpawner | ModernSpawner | Disposition |
 |---|---|---|
-| `A=B`, `A!=B`, `A<B`… | `A == B`, `A != B`, … | translate |
+| `A=B`, `A!=B`, `A<B`… | `A == B`, `A ~= B`, … | translate |
 | `~expr` | `not expr` | translate |
 | `&`, `\|` | `and`, `or` | translate **preserving XmlSpawner's grouping**: mixed operators nest right-recursively (`A & B \| C` = `A & (B \| C)`, `BaseXmlSpawner.cs:1752`), so emit explicit parentheses |
 | `TRIGMOB.Karma` | `trigMob.Karma` | translate |
