@@ -553,6 +553,11 @@ Every minimum level is a shard setting read through `ServerConfiguration.GetOrUp
 | `modernSpawner.audit.logAllActions` | false | Logs every script action, not only those touching players |
 | `modernSpawner.audit.broadcastFailures` | true | Sends script failures to online staff at or above `open` (§6.7) |
 
+The GameMaster defaults and the spawner's `[add` level (`[Constructible]`) all come from one constant,
+`ModernSpawnerAccess.DefaultLevel`, so a developer moves them together in one place. The settings take it
+only as the default written into `modernuo.json` on first start; a shard that already has the keys keeps its
+configured values, while the `[add` level follows the constant.
+
 Audit lines go to ModernUO's command log. Always logged: every script save (editor, spawner serial, hook,
 old and new source) and every `delete`. Logged for actions that touch players: `give`/`add`/`equip` into a
 player or a player's container, `take` from a player, `say` (with its text) and `freeze` on a player (`msg` is

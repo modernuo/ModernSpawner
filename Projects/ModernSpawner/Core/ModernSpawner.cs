@@ -356,17 +356,17 @@ public partial class ModernSpawner : Spawner
         return clone;
     }
 
-    [Constructible(AccessLevel.GameMaster)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner()
     {
     }
 
-    [Constructible(AccessLevel.GameMaster)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner(string spawnedName) : base(spawnedName)
     {
     }
 
-    [Constructible(AccessLevel.GameMaster)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner(
         int amount, int minDelay, int maxDelay, int team, Rectangle3D spawnBounds = default,
         params ReadOnlySpan<string> spawnedNames
@@ -381,7 +381,7 @@ public partial class ModernSpawner : Spawner
     {
     }
 
-    [Constructible(AccessLevel.GameMaster)]
+    [Constructible(ModernSpawnerAccess.DefaultLevel)]
     public ModernSpawner(
         int amount, TimeSpan minDelay, TimeSpan maxDelay, int team = 0, Rectangle3D spawnBounds = default,
         params ReadOnlySpan<string> spawnedNames

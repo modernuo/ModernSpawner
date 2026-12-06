@@ -15,10 +15,18 @@ public static class ModernSpawnerAccess
     public const string LogAllActionsKey = "modernSpawner.audit.logAllActions";
     public const string BroadcastFailuresKey = "modernSpawner.audit.broadcastFailures";
 
-    public const AccessLevel DefaultOpen = AccessLevel.GameMaster;
-    public const AccessLevel DefaultEditScripts = AccessLevel.GameMaster;
-    public const AccessLevel DefaultScriptLevel = AccessLevel.GameMaster;
-    public const AccessLevel DefaultAttachBehavior = AccessLevel.GameMaster;
+    /// <summary>
+    /// The level ModernSpawner's staff features default to: the <c>[add</c> level of the spawner and the default
+    /// of every access setting below except import/export. Change it here to move them all. The settings take
+    /// it only as the default <see cref="Configure" /> writes into <c>modernuo.json</c> on first start; a shard
+    /// that already has the keys keeps its configured values, while the <c>[add</c> level follows this constant.
+    /// </summary>
+    public const AccessLevel DefaultLevel = AccessLevel.GameMaster;
+
+    public const AccessLevel DefaultOpen = DefaultLevel;
+    public const AccessLevel DefaultEditScripts = DefaultLevel;
+    public const AccessLevel DefaultScriptLevel = DefaultLevel;
+    public const AccessLevel DefaultAttachBehavior = DefaultLevel;
     public const AccessLevel DefaultImportExport = AccessLevel.Developer;
     public const bool DefaultLogAllActions = false;
     public const bool DefaultBroadcastFailures = true;
