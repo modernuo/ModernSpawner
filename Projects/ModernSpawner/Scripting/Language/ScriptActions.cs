@@ -352,18 +352,22 @@ public static partial class ScriptActions
     /// </summary>
     private static ScriptValue SetOn(ScriptFrame frame, ExpressionNode[] args)
     {
-        var subject = args[0].Evaluate(frame);
+        var subjectValue = args[0].Evaluate(frame);
         var pathText = args[1] is StringLiteralExpression ? null : args[1].EvaluateString(frame);
         var value = args[2].Evaluate(frame);
 
+        // Checked after every argument, so a later argument that deletes the subject leaves nothing to write.
+        var subject = subjectValue.Current();
         if (subject.IsNil)
         {
             throw Fail("setOn", "object expected, got nil");
         }
 
-        if (subject.Kind is not (ScriptValueKind.Entity or ScriptValueKind.Other))
+        // Only entities (spec §5.5): the outrank walk and the audit both start from an entity, so a value such as
+        // a mobile's Skills would reach its owner's data with neither.
+        if (subject.Kind != ScriptValueKind.Entity)
         {
-            throw Fail("setOn", $"object expected, got {subject.TypeName}");
+            throw Fail("setOn", $"entity expected, got {subject.TypeName}");
         }
 
         var path = pathText == null
@@ -388,6 +392,11 @@ public static partial class ScriptActions
     /// </summary>
     private static string ValidateSetOn(ExpressionNode[] args, ScriptKind kind)
     {
+        if (NonEntitySubject(args[0]) is { } subjectError)
+        {
+            return subjectError;
+        }
+
         if (args[1] is not StringLiteralExpression)
         {
             return null;
@@ -397,6 +406,20 @@ public static partial class ScriptActions
         _literalPaths.AddOrUpdate(args[1], path);
         return path.CompileError;
     }
+
+    /// <summary>
+    /// A subject the compiler can already see is not an entity: a literal, or the bare <c>entry</c> root, whose
+    /// properties are written by assignment (<c>entry.Prop = value</c>).
+    /// </summary>
+    private static string NonEntitySubject(ExpressionNode subject) =>
+        subject switch
+        {
+            NilLiteralExpression or DoubleLiteralExpression or BooleanLiteralExpression or StringLiteralExpression =>
+                "the subject must be an entity, not a literal",
+            PropertyAccessExpression { PropertyPath.Count: 0, ObjectName: "entry" } =>
+                "the subject must be an entity; write entry properties by assignment (entry.Prop = value)",
+            _ => null
+        };
 
     private static ScriptPropertyPath GetLiteralPath(ExpressionNode[] args)
     {

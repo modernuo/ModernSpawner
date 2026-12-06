@@ -509,7 +509,10 @@ exception and never a silent default. Numbers range-check; strings accept decima
 defined number or a name (case-insensitive); `TimeSpan` takes seconds or an invariant parse; `Point3D` takes
 `x,y,z` or an entity's `Location`. No value converts to an entity from a number or string, so there is no
 lookup by serial: entities come only from roots, from properties read through them and from actions that
-return one (`add`, `equip`, `give`).
+return one (`add`, `equip`, `give`). A value that is not an entity, such as a mobile's `Skills` or a
+`Region`, can be read and compared but cannot be a `setOn` subject: `setOn` takes only an entity, because
+the outrank walk and the audit both start from one. A literal subject, or the bare `entry` root (write it by
+assignment, `entry.Prop = value`), is a compile error; any other non-entity subject fails at the call.
 
 ### 6.5 Property access and safety
 

@@ -788,6 +788,65 @@ public sealed class ScriptActionsTests : IDisposable
         Assert.Contains("object expected, got nil", ExecuteFailing("setOn(trigMob, \"Hue\", 5)", null).Reason);
     }
 
+    [Fact]
+    public void SetOn_NonEntitySubject_Fails_AndLeavesSkillUnchanged()
+    {
+        // C1: Skills is not an entity, so no outrank check could reach the administrator through it.
+        var admin = NewPlayer(AccessLevel.Administrator);
+        admin.Skills.Magery.Base = 50;
+
+        var error = ExecuteFailing("\n setOn(trigMob.Skills, \"Magery.Base\", 0)", admin);
+
+        Assert.Contains("entity expected", error.Reason);
+        Assert.Equal(2, error.Line);
+        Assert.Equal(50, admin.Skills.Magery.Base);
+    }
+
+    [Theory]
+    [InlineData("setOn(5, \"Hue\", 1)")]
+    [InlineData("setOn(\"x\", \"Hue\", 1)")]
+    [InlineData("setOn(true, \"Hue\", 1)")]
+    [InlineData("setOn(nil, \"Hue\", 1)")]
+    [InlineData("setOn(entry, \"Notes\", \"x\")")]
+    public void SetOn_LiteralNonEntitySubject_IsCompileError(string source)
+    {
+        Assert.Contains("entity", CompileError(source).Message);
+    }
+
+    [Fact]
+    public void SetOn_InlineCache_SwitchingToAFailingType_Fails()
+    {
+        // One non-literal path, one call site: a Key passes the gate for Amount, a Rabbit has no such property.
+        var key = Track(new Key());
+        var rabbit = Track(new Rabbit());
+        var script = CompileValid("setOn(target, \"Am\" .. \"ount\", 3)");
+
+        Assert.Equal(ScriptResult.Completed, ScriptRunner.Run(script, _spawner, null, key, null));
+        Assert.Equal(3, key.Amount);
+
+        var frame = new ScriptFrame();
+        frame.Initialize(script, _spawner, null, rabbit, null);
+        var error = Assert.Throws<ScriptRuntimeError>(() => script.Body.Execute(frame));
+        Assert.Contains("Amount", error.Reason);
+
+        key.Amount = 1;
+        Assert.Equal(ScriptResult.Completed, ScriptRunner.Run(script, _spawner, null, key, null));
+        Assert.Equal(3, key.Amount);
+    }
+
+    [Fact]
+    public void SetOn_InlineCache_SwitchingToAnOutrankingSubject_Fails()
+    {
+        var player = NewPlayer();
+        var admin = NewPlayer(AccessLevel.Administrator);
+        var script = CompileValid("setOn(trigMob, \"Hue\", 7)");
+
+        Assert.Equal(ScriptResult.Completed, ScriptRunner.Run(script, _spawner, null, null, player));
+        Assert.Equal(ScriptResult.Failed, ScriptRunner.Run(script, _spawner, null, null, admin));
+        Assert.NotEqual(7, admin.Hue);
+        Assert.Equal(7, player.Hue);
+    }
+
     private static Item FindItemNamed(string name)
     {
         foreach (var item in Map.Felucca.GetItemsInRange(Home, 0))

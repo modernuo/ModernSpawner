@@ -141,6 +141,19 @@ public sealed class SpawnerAuditTests : IDisposable
     }
 
     [Fact]
+    public void SetOn_Player_IsLogged()
+    {
+        var player = NewPlayer();
+
+        Run("local p = trigMob\nsetOn(p, \"Hue\", 6)", player);
+
+        var line = Assert.Single(_lines);
+        Assert.StartsWith("script set:", line);
+        Assert.Contains("Hue", line);
+        Assert.Contains(player.Serial.ToString(), line);
+    }
+
+    [Fact]
     public void CreaturePropertyWrite_NotLogged()
     {
         var creature = NewCreature();
