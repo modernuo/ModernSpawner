@@ -98,6 +98,10 @@ public static class GumpPreviewScenarios
             null
         );
         entry.SetScriptFromImport(EntryScriptHook.Condition, "playersNearby(30) < 5", null);
+
+        // An action entry (no type name): the gump labels it "(action)".
+        var action = spawner.AddModernEntry("", dotimer: false);
+        action.SetScriptFromImport(EntryScriptHook.Spawn, "spawner.Notes = \"gate checked\"", null);
         return spawner;
     }
 

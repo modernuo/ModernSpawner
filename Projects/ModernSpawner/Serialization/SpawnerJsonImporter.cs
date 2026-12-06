@@ -228,7 +228,7 @@ public static class SpawnerJsonImporter
 
     private static void ImportEntry(ModernSpawner spawner, SpawnEntryData entryData)
     {
-        if (entryData.Type == null)
+        if (entryData.Type == null && !entryData.Action)
         {
             return;
         }
@@ -245,7 +245,7 @@ public static class SpawnerJsonImporter
         }
 
         var entry = spawner.AddModernEntry(
-            creatureName: entryData.Type.Name,
+            creatureName: entryData.Action ? "" : entryData.Type.Name,
             probability: entryData.Probability > 0 ? entryData.Probability : 100,
             maxCount: entryData.MaxCount > 0 ? entryData.MaxCount : 1,
             properties: properties,

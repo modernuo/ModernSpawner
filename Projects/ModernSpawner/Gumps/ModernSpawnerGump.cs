@@ -14,6 +14,7 @@ public class ModernSpawnerGump : DynamicGump
     private int _page;
 
     private const int EntriesPerPage = 10;
+    private const string ActionLabel = "(action)";
     private const int ExpandedOffset = 88; // Extra height for expanded entry
 
     public override bool Singleton => true;
@@ -89,7 +90,7 @@ public class ModernSpawnerGump : DynamicGump
 
             if (entry != null)
             {
-                name = entry.SpawnedName;
+                name = entry.IsActionEntry ? ActionLabel : entry.SpawnedName;
                 probability = entry.SpawnedProbability.ToString();
                 maxCount = entry.SpawnedMaxCount.ToString();
                 flags = entry.Valid;
@@ -282,11 +283,18 @@ public class ModernSpawnerGump : DynamicGump
 
             var str = nameEntry.Trim().ToLower();
 
-            if (str.Length > 0)
+            // An action entry shows ActionLabel in its name field; saving the label back leaves the entry typeless.
+            var keepsAction = str == ActionLabel && entryIndex < ocount && _spawner.ModernEntries[entryIndex].IsActionEntry;
+            if (keepsAction)
             {
-                var type = AssemblyHandler.FindTypeByName(str);
+                str = "";
+            }
 
-                if (type == null)
+            if (str.Length > 0 || keepsAction)
+            {
+                var type = keepsAction ? null : AssemblyHandler.FindTypeByName(str);
+
+                if (type == null && !keepsAction)
                 {
                     from.SendMessage($"{str} is not a valid type name for entry #{i}.");
                     return;
