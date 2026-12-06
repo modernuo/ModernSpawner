@@ -216,7 +216,7 @@ public sealed class ScriptPropertyPath
     /// Converts <paramref name="value" /> to the leaf's type (spec §5.5) and writes it through
     /// <paramref name="root" />, which is neither null nor deleted.
     /// </summary>
-    public void Write(object root, in ScriptValue value)
+    public void Write(object root, in ScriptValue value, ScriptFrame frame = null)
     {
         var chain = Resolve(root);
         if (chain.LeafSetter == null)
@@ -232,6 +232,15 @@ public sealed class ScriptPropertyPath
         }
 
         chain.LeafSetter(owner, converted);
+
+        if (frame != null)
+        {
+            var subject = owner as Mobile is { Player: true } player ? player : root as IEntity;
+            if (SpawnerAudit.ShouldLog("set", subject))
+            {
+                SpawnerAudit.Action(frame, "set", subject, $"{Display} = {value}");
+            }
+        }
     }
 
     /// <summary>

@@ -33,6 +33,12 @@ public static partial class ScriptActions
 
         var item = CreateItem("add", typeName, props);
         Place("add", item, container, null);
+        var addSubject = (IEntity)destination.Object;
+        if (SpawnerAudit.ShouldLog("add", addSubject))
+        {
+            SpawnerAudit.Action(frame, "add", addSubject, DescribeCreated(item, typeName, props));
+        }
+
         return ScriptValue.FromObject(item);
     }
 
@@ -63,6 +69,11 @@ public static partial class ScriptActions
             throw Fail("equip", $"'{item.GetType().Name}' cannot be equipped on this mobile");
         }
 
+        if (SpawnerAudit.ShouldLog("equip", mobile))
+        {
+            SpawnerAudit.Action(frame, "equip", mobile, DescribeCreated(item, typeName, props));
+        }
+
         return ScriptValue.FromObject(item);
     }
 
@@ -80,6 +91,11 @@ public static partial class ScriptActions
 
         var item = CreateItem("give", typeName, props);
         Place("give", item, null, mobile);
+        if (SpawnerAudit.ShouldLog("give", mobile))
+        {
+            SpawnerAudit.Action(frame, "give", mobile, DescribeCreated(item, typeName, props));
+        }
+
         return ScriptValue.FromObject(item);
     }
 
@@ -127,6 +143,11 @@ public static partial class ScriptActions
         var pack = mobile.Backpack;
         if (pack == null)
         {
+            if (SpawnerAudit.ShouldLog("take", mobile))
+            {
+                SpawnerAudit.Action(frame, "take", mobile, $"{typeName} name {name ?? "any"} amount {amount}: took 0");
+            }
+
             return ScriptValue.From(0);
         }
 
@@ -152,6 +173,11 @@ public static partial class ScriptActions
             var count = Math.Min(item.Amount, amount - taken);
             item.Consume(count);
             taken += count;
+        }
+
+        if (SpawnerAudit.ShouldLog("take", mobile))
+        {
+            SpawnerAudit.Action(frame, "take", mobile, $"{typeName} name {name ?? "any"} amount {amount}: took {taken}");
         }
 
         return ScriptValue.From(taken);
@@ -189,6 +215,11 @@ public static partial class ScriptActions
         RequireNotOutranked("freeze", mobile);
 
         mobile.Freeze(TimeSpan.FromSeconds(seconds));
+        if (SpawnerAudit.ShouldLog("freeze", mobile))
+        {
+            SpawnerAudit.Action(frame, "freeze", mobile, $"{ScriptValue.FormatNumber(seconds)} seconds");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -208,6 +239,7 @@ public static partial class ScriptActions
 
                     RequireNotOutranked("delete", mobile);
                     mobile.Delete();
+                    SpawnerAudit.Action(frame, "delete", mobile, "mobile deleted");
                     break;
                 }
             case Item item:
@@ -219,6 +251,7 @@ public static partial class ScriptActions
 
                     RequireNotOutranked("delete", item);
                     item.Delete();
+                    SpawnerAudit.Action(frame, "delete", item, "item deleted");
                     break;
                 }
             default:
@@ -253,6 +286,9 @@ public static partial class ScriptActions
 
         return null;
     }
+
+    private static string DescribeCreated(Item item, string typeName, string props) =>
+        props == null ? $"{typeName} -> {item.Serial}" : $"{typeName} '{props}' -> {item.Serial}";
 
     private static void ReadCreateArguments(ScriptFrame frame, ExpressionNode[] args, out string typeName, out string props)
     {

@@ -125,7 +125,7 @@ public sealed class PropertyAssignStatement : Statement
             throw Error($"attempt to write '{path.Text}' through deleted '{Target.ObjectName}'");
         }
 
-        path.Write(root, value);
+        path.Write(root, value, frame);
         return StatementResult.Continue;
     }
 }

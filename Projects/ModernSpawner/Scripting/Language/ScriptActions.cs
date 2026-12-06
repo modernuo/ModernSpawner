@@ -90,6 +90,11 @@ public static partial class ScriptActions
     private static ScriptValue Cancel(ScriptFrame frame, ExpressionNode[] args)
     {
         frame.Cancelled = true;
+        if (SpawnerAudit.ShouldLog("cancel", frame.Spawner))
+        {
+            SpawnerAudit.Action(frame, "cancel", frame.Spawner, "");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -112,6 +117,11 @@ public static partial class ScriptActions
             spawner.Spawn();
         }
 
+        if (SpawnerAudit.ShouldLog("spawn", spawner))
+        {
+            SpawnerAudit.Action(frame, "spawn", spawner, hasSubgroup ? $"subgroup {subgroup}" : "");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -131,6 +141,11 @@ public static partial class ScriptActions
         if (!hasSubgroup)
         {
             spawner.RemoveSpawns();
+            if (SpawnerAudit.ShouldLog("despawn", spawner))
+            {
+                SpawnerAudit.Action(frame, "despawn", spawner, "all");
+            }
+
             return ScriptValue.Nil;
         }
 
@@ -144,6 +159,11 @@ public static partial class ScriptActions
         }
 
         spawner.InvalidateProperties();
+        if (SpawnerAudit.ShouldLog("despawn", spawner))
+        {
+            SpawnerAudit.Action(frame, "despawn", spawner, $"subgroup {subgroup}");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -151,21 +171,39 @@ public static partial class ScriptActions
     private static ScriptValue Goto(ScriptFrame frame, ExpressionNode[] args)
     {
         var subgroup = RequireSubgroup("goto", args[0].EvaluateNumber(frame));
-        RequireSpawner("goto", frame).GotoSubgroup(subgroup);
+        var spawner = RequireSpawner("goto", frame);
+        spawner.GotoSubgroup(subgroup);
+        if (SpawnerAudit.ShouldLog("goto", spawner))
+        {
+            SpawnerAudit.Action(frame, "goto", spawner, $"subgroup {subgroup}");
+        }
+
         return ScriptValue.Nil;
     }
 
     /// <summary>activate(): <c>Running = true</c> on this spawner.</summary>
     private static ScriptValue Activate(ScriptFrame frame, ExpressionNode[] args)
     {
-        RequireSpawner("activate", frame).Running = true;
+        var spawner = RequireSpawner("activate", frame);
+        spawner.Running = true;
+        if (SpawnerAudit.ShouldLog("activate", spawner))
+        {
+            SpawnerAudit.Action(frame, "activate", spawner, "");
+        }
+
         return ScriptValue.Nil;
     }
 
     /// <summary>deactivate(): <c>Running = false</c> on this spawner.</summary>
     private static ScriptValue Deactivate(ScriptFrame frame, ExpressionNode[] args)
     {
-        RequireSpawner("deactivate", frame).Running = false;
+        var spawner = RequireSpawner("deactivate", frame);
+        spawner.Running = false;
+        if (SpawnerAudit.ShouldLog("deactivate", spawner))
+        {
+            SpawnerAudit.Action(frame, "deactivate", spawner, "");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -189,6 +227,11 @@ public static partial class ScriptActions
         }
 
         mobile.SendMessage(DefaultMessageHue, text);
+        if (SpawnerAudit.ShouldLog("msg", mobile))
+        {
+            SpawnerAudit.Action(frame, "msg", mobile, $"'{text}'");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -201,6 +244,11 @@ public static partial class ScriptActions
         RequireNotOutranked("say", mobile);
 
         mobile.PublicOverheadMessage(MessageType.Regular, mobile.SpeechHue, false, text);
+        if (SpawnerAudit.ShouldLog("say", mobile))
+        {
+            SpawnerAudit.Action(frame, "say", mobile, $"'{text}'");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -223,6 +271,11 @@ public static partial class ScriptActions
             ns.Mobile?.SendMessage(hue, text);
         }
 
+        if (SpawnerAudit.ShouldLog("broadcast", spawner))
+        {
+            SpawnerAudit.Action(frame, "broadcast", spawner, $"'{text}' range {range}");
+        }
+
         return ScriptValue.Nil;
     }
 
@@ -243,6 +296,11 @@ public static partial class ScriptActions
         if (!hasRange)
         {
             Effects.PlaySound(spawner.Location, map, id);
+            if (SpawnerAudit.ShouldLog("sound", spawner))
+            {
+                SpawnerAudit.Action(frame, "sound", spawner, $"sound {id}");
+            }
+
             return ScriptValue.Nil;
         }
 
@@ -250,6 +308,11 @@ public static partial class ScriptActions
         foreach (var ns in map.GetClientsInRange(location, range))
         {
             ns.Mobile?.SendSound(id, location);
+        }
+
+        if (SpawnerAudit.ShouldLog("sound", spawner))
+        {
+            SpawnerAudit.Action(frame, "sound", spawner, $"sound {id} range {range}");
         }
 
         return ScriptValue.Nil;
@@ -273,6 +336,10 @@ public static partial class ScriptActions
         }
 
         Effects.SendLocationEffect(at.Location, map, id, duration, speed);
+        if (SpawnerAudit.ShouldLog("effect", at))
+        {
+            SpawnerAudit.Action(frame, "effect", at, $"effect {id}");
+        }
         return ScriptValue.Nil;
     }
 
@@ -305,7 +372,7 @@ public static partial class ScriptActions
 
         try
         {
-            path.Write(subject.Object, value);
+            path.Write(subject.Object, value, frame);
         }
         catch (ScriptRuntimeError e)
         {
