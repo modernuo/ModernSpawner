@@ -358,7 +358,7 @@ public static class XmlSpawnerImporter
         for (var i = 1; i < parts.Length; i++)
         {
             var part = parts[i];
-            var eqIndex = part.IndexOf('=');
+            var eqIndex = part.IndexOf('=', StringComparison.Ordinal);
             if (eqIndex <= 0)
             {
                 continue;
@@ -409,7 +409,7 @@ public static class XmlSpawnerImporter
 
         // Handle type name with optional parameters (e.g., "Gold,100,500" for Gold(100,500))
         string parameters = null;
-        var commaIndex = typeName.IndexOf(',');
+        var commaIndex = typeName.IndexOf(',', StringComparison.Ordinal);
         if (commaIndex > 0)
         {
             parameters = typeName[(commaIndex + 1)..].Replace(',', ' ');
@@ -417,7 +417,7 @@ public static class XmlSpawnerImporter
         }
 
         // Handle property assignments in type name (e.g., "Orc/Hue/33")
-        var slashIndex = typeName.IndexOf('/');
+        var slashIndex = typeName.IndexOf('/', StringComparison.Ordinal);
         if (slashIndex > 0)
         {
             var propStr = typeName[(slashIndex + 1)..];

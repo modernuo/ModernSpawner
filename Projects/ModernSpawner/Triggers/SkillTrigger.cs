@@ -248,12 +248,12 @@ public class SkillTrigger : TriggerBase
         var skillName = parts[startIndex];
         var outcome = SkillOutcome.Any;
 
-        if (skillName.EndsWith('+'))
+        if (skillName.EndsWith('+', StringComparison.Ordinal))
         {
             outcome = SkillOutcome.Success;
             skillName = skillName[..^1];
         }
-        else if (skillName.EndsWith('-'))
+        else if (skillName.EndsWith('-', StringComparison.Ordinal))
         {
             outcome = SkillOutcome.Failure;
             skillName = skillName[..^1];
@@ -295,7 +295,7 @@ public class SkillTrigger : TriggerBase
                 return null;
             }
 
-            var dashIndex = value.IndexOf('-', 1);
+            var dashIndex = value.IndexOf('-', 1, StringComparison.Ordinal);
             if (dashIndex > 0)
             {
                 var minPart = value[..dashIndex];

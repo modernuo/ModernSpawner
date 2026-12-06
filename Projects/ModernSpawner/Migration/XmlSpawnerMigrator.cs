@@ -333,7 +333,7 @@ public static class XmlSpawnerMigrator
                 string properties = null;
                 string parameters = null;
 
-                var slashIndex = typeName.IndexOf('/');
+                var slashIndex = typeName.IndexOf('/', StringComparison.Ordinal);
                 if (slashIndex > 0)
                 {
                     properties = typeName[(slashIndex + 1)..];
@@ -341,7 +341,7 @@ public static class XmlSpawnerMigrator
                 }
 
                 // Check for constructor params (comma separated)
-                var commaIndex = typeName.IndexOf(',');
+                var commaIndex = typeName.IndexOf(',', StringComparison.Ordinal);
                 if (commaIndex > 0)
                 {
                     parameters = typeName[(commaIndex + 1)..];
@@ -450,7 +450,7 @@ public static class XmlSpawnerMigrator
         var parts = xml.Split(',');
         var name = parts[0].Trim();
         var suffix = "";
-        if (name.EndsWith('+') || name.EndsWith('-'))
+        if (name.EndsWith('+', StringComparison.Ordinal) || name.EndsWith('-', StringComparison.Ordinal))
         {
             suffix = name[^1..];
             name = name[..^1];

@@ -85,7 +85,7 @@ public static class XmlSpawnerPropertyExpression
         test = test.Trim();
 
         var negate = false;
-        if (test.StartsWith('~'))
+        if (test.StartsWith('~', StringComparison.Ordinal))
         {
             negate = true;
             test = test[1..].Trim();

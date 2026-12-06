@@ -73,7 +73,7 @@ public static class PositioningRules
             return (null, null);
         }
 
-        var colonIndex = ruleString.IndexOf(':');
+        var colonIndex = ruleString.IndexOf(':', StringComparison.Ordinal);
         if (colonIndex < 0)
         {
             return (ruleString.Trim(), null);

@@ -76,7 +76,7 @@ public class TriggerSystem : ITriggerSystem
         }
 
         // Get the trigger type from the definition (first part before ':')
-        var colonIndex = definition.IndexOf(':');
+        var colonIndex = definition.IndexOf(':', StringComparison.Ordinal);
         var triggerType = colonIndex > 0 ? definition[..colonIndex] : definition;
 
         if (_factories.TryGetValue(triggerType, out var factory))

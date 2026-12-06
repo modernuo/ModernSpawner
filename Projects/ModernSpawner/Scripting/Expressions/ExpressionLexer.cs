@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -175,11 +176,11 @@ public class ExpressionLexer
         // Extract string value without quotes
         var value = _source[(_start + 1)..(_position - 1)];
         // Handle escape sequences
-        value = value.Replace("\\n", "\n")
-                     .Replace("\\t", "\t")
-                     .Replace("\\\"", "\"")
-                     .Replace("\\'", "'")
-                     .Replace("\\\\", "\\");
+        value = value.Replace("\\n", "\n", StringComparison.Ordinal)
+                     .Replace("\\t", "\t", StringComparison.Ordinal)
+                     .Replace("\\\"", "\"", StringComparison.Ordinal)
+                     .Replace("\\'", "'", StringComparison.Ordinal)
+                     .Replace("\\\\", "\\", StringComparison.Ordinal);
 
         return new Token(TokenType.String, _source[_start.._position], value, _start);
     }
