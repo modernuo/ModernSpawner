@@ -145,6 +145,37 @@ public sealed class EntryConditionTests : IDisposable
     }
 
     [Fact]
+    public void Condition_FailsAtRunTime_SkipsBacksOffAndBroadcastsOnce()
+    {
+        var broadcast = new List<string>();
+        ScriptFailureBroadcast.ResetForTests();
+        ScriptFailureBroadcast.TestSink = broadcast.Add;
+        ScriptFailureBroadcast.Clock = static () => 1_000_000;
+        try
+        {
+            // trigMob is nil on a manual spawn, so reading through it fails the condition at run time.
+            var entry = RabbitWithCondition("trigMob.Karma < 0", out var spawner);
+            entry.MinDelay = TimeSpan.FromMinutes(5);
+
+            var now = Core.Now;
+            spawner.Spawn();
+
+            Assert.Empty(spawner.Spawned);
+            Assert.Equal(EntryFlags.None, entry.Valid);
+            var minDelay = entry.EffectiveMinDelay;
+            Assert.Equal(now + (minDelay < FailureBackoff ? minDelay : FailureBackoff), entry.NextEligible);
+
+            var line = Assert.Single(broadcast);
+            Assert.Contains(spawner.Serial.ToString(), line);
+            Assert.Contains("EntryCondition failed at 1:", line);
+        }
+        finally
+        {
+            ScriptFailureBroadcast.ResetForTests();
+        }
+    }
+
+    [Fact]
     public void Condition_InvalidImported_SkipsEntry()
     {
         var spawner = Place(1, "Rabbit");

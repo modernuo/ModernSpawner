@@ -58,7 +58,38 @@ public sealed class ScriptFailureBroadcastTests : IDisposable
         var line = Assert.Single(_lines);
         Assert.Contains(spawner.Serial.ToString(), line);
         Assert.Contains("EntrySpawn", line);
-        Assert.Contains("1:", line);
+        Assert.Contains(" at 1:", line);
+        Assert.Contains("cannot convert nil", line);
+    }
+
+    [Fact]
+    public void LongNameAndMessage_AreCut_AndLineBreaksRemoved()
+    {
+        var spawner = NewSpawner();
+        spawner.Name = $"{new string('n', 30)}\r\n{new string('m', 100)}";
+
+        ScriptFailureBroadcast.Report(spawner, ScriptKind.EntrySpawn, 3, 7, $"first\nsecond {new string('x', 400)}");
+
+        var line = Assert.Single(_lines);
+        Assert.True(line.Length <= ScriptFailureBroadcast.MaxLineLength, $"{line.Length}: {line}");
+        Assert.DoesNotContain('\r', line);
+        Assert.DoesNotContain('\n', line);
+        Assert.Contains($"{new string('n', 30)}  {new string('m', ScriptFailureBroadcast.MaxNameLength - 33)}\u2026 (", line);
+        Assert.Contains(" at 3:7: first second x", line);
+        Assert.EndsWith("\u2026", line);
+    }
+
+    [Fact]
+    public void ShortNameAndMessage_AreSentWhole()
+    {
+        var spawner = NewSpawner();
+        spawner.Name = "crypt";
+
+        ScriptFailureBroadcast.Report(spawner, ScriptKind.EntrySpawn, 1, 2, "boom");
+
+        var line = Assert.Single(_lines);
+        Assert.StartsWith("[ModernSpawner] crypt (", line);
+        Assert.EndsWith("EntrySpawn failed at 1:2: boom", line);
     }
 
     [Fact]

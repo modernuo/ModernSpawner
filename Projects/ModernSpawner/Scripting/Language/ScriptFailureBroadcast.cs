@@ -14,6 +14,15 @@ internal static class ScriptFailureBroadcast
 {
     public const long PerSpawnerIntervalMs = 60_000;
     public const int MaxPerMinute = 20;
+
+    /// <summary>The longest line sent; the spawner name and the message are shortened to fit.</summary>
+    public const int MaxLineLength = 200;
+
+    /// <summary>The most characters of the spawner name a line carries.</summary>
+    public const int MaxNameLength = 40;
+
+    // The message keeps at least this much even after a long prefix.
+    private const int MinMessageLength = 24;
     private const int PruneThreshold = 256;
     private const int Hue = 0x22;
 
@@ -72,8 +81,36 @@ internal static class ScriptFailureBroadcast
         _sentInWindow++;
 
         var position = line > 0 ? $" at {line}:{column}" : "";
-        Send(
-            $"[ModernSpawner] {spawner.Name} ({spawner.Serial}) at {spawner.Location} {spawner.Map}: {kind} failed{position}: {message}"
+        var prefix =
+            $"[ModernSpawner] {Clip(spawner.Name, MaxNameLength)} ({spawner.Serial}) at {spawner.Location} {spawner.Map}: {kind} failed{position}: ";
+        Send($"{prefix}{Clip(message, Math.Max(MaxLineLength - prefix.Length, MinMessageLength))}");
+    }
+
+    /// <summary>
+    /// <paramref name="text" /> on one line (CR and LF become spaces) and at most <paramref name="max" /> characters,
+    /// the last one an ellipsis when it was cut. Null is empty.
+    /// </summary>
+    internal static string Clip(string text, int max)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return "";
+        }
+
+        var cut = text.Length > max;
+        return string.Create(
+            cut ? max : text.Length,
+            (text, cut),
+            static (span, state) =>
+            {
+                state.text.AsSpan(0, span.Length).CopyTo(span);
+                span.Replace('\r', ' ');
+                span.Replace('\n', ' ');
+                if (state.cut)
+                {
+                    span[^1] = '\u2026';
+                }
+            }
         );
     }
 

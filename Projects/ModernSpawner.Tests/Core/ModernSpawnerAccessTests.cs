@@ -57,7 +57,11 @@ public class ModernSpawnerAccessTests : IDisposable
     private PlayerMobile NewConnected(AccessLevel level)
     {
         var mobile = NewMobile(level);
+        // CreateTestNetState sets the engine clock to the wall clock; put back the suite's seeded clock, which
+        // the wall-time window tests rely on.
+        var now = Core._now;
         var state = PacketTestUtilities.CreateTestNetState();
+        Core._now = now;
         mobile.NetState = state;
         state.Mobile = mobile;
         return mobile;
@@ -125,8 +129,10 @@ public class ModernSpawnerAccessTests : IDisposable
         Assert.True(gm.HasGump<ModernSpawnerGump>());
     }
 
-    [Fact]
-    public void ScriptsGump_ResponseAfterDemotion_SavesNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ScriptsGump_ResponseAfterDemotion_SavesNothing_WithoutDemotionSaves(bool demoted)
     {
         ModernSpawnerAccess.SetForTests();
         var spawner = Place();
@@ -137,11 +143,64 @@ public class ModernSpawnerAccessTests : IDisposable
         var gump = new ScriptsConfigGump(spawner);
         gm.SendGump(gump);
 
-        ModernSpawnerAccess.SetForTests(open: AccessLevel.Administrator);
-        Respond(gump, gm, 1, (0, GoodScript));
+        if (demoted)
+        {
+            ModernSpawnerAccess.SetForTests(open: AccessLevel.Administrator);
+        }
 
-        Assert.Null(spawner.GetScriptSource(SpawnerScriptHook.Activate));
-        Assert.Empty(lines);
+        // Save, with the whole OnActivate field.
+        Respond(gump, gm, 1, (0, GoodScript), (1, ""), (2, ""), (3, ""), (4, ""), (5, ""));
+
+        // The control: the identical relay from a GM who still has access does save.
+        if (demoted)
+        {
+            Assert.Null(spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Empty(lines);
+        }
+        else
+        {
+            Assert.Equal(GoodScript, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Single(lines);
+        }
+    }
+
+    [Theory]
+    [InlineData(2)] // Back
+    [InlineData(4)] // List files
+    [InlineData(6)] // Open folder
+    public void ExportGump_BelowImportExport_AnswersNoButton(int buttonId)
+    {
+        ModernSpawnerAccess.SetForTests();
+        var spawner = Place();
+        var gm = NewConnected(AccessLevel.GameMaster);
+        var dev = NewConnected(AccessLevel.Developer);
+
+        Respond(new SpawnerExportGump(spawner), gm, buttonId);
+        Assert.False(gm.HasGump<SpawnerExportGump>());
+        Assert.False(gm.HasGump<SpawnerSettingsGump>());
+
+        // The control: the same button at the import/export level is answered.
+        Respond(new SpawnerExportGump(spawner), dev, buttonId);
+        Assert.True(dev.HasGump<SpawnerExportGump>() || dev.HasGump<SpawnerSettingsGump>());
+    }
+
+    [Theory]
+    [InlineData(1)] // Back
+    [InlineData(2)] // Previous page
+    [InlineData(3)] // Next page
+    public void ImportGump_BelowImportExport_AnswersNoButton(int buttonId)
+    {
+        ModernSpawnerAccess.SetForTests();
+        var spawner = Place();
+        var gm = NewConnected(AccessLevel.GameMaster);
+        var dev = NewConnected(AccessLevel.Developer);
+
+        Respond(new SpawnerImportGump(spawner), gm, buttonId);
+        Assert.False(gm.HasGump<SpawnerImportGump>());
+        Assert.False(gm.HasGump<SpawnerExportGump>());
+
+        Respond(new SpawnerImportGump(spawner), dev, buttonId);
+        Assert.True(dev.HasGump<SpawnerImportGump>() || dev.HasGump<SpawnerExportGump>());
     }
 
     [Fact]

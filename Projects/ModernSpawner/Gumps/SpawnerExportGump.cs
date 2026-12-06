@@ -149,6 +149,17 @@ public class SpawnerExportGump : DynamicGump
             return;
         }
 
+        // Every button here works with the export folder, so the whole gump answers only at the import/export level.
+        if (!ModernSpawnerAccess.CanImportExport(state.Mobile))
+        {
+            if (info.ButtonID != ButtonId_Cancel)
+            {
+                state.Mobile.SendMessage(0x22, "You do not have access to import or export spawners.");
+            }
+
+            return;
+        }
+
         if (_spawner.Deleted && info.ButtonID != ButtonId_Cancel)
         {
             return;
@@ -167,12 +178,6 @@ public class SpawnerExportGump : DynamicGump
 
             case ButtonId_Export:
                 {
-                    if (!ModernSpawnerAccess.CanImportExport(from))
-                    {
-                        from.SendMessage(0x22, "You do not have access to export spawners.");
-                        return;
-                    }
-
                     var fileNameEntry = info.GetTextEntry(TextId_FileName);
                     var fileName = fileNameEntry?.Trim() ?? GenerateDefaultFileName();
 
@@ -196,12 +201,6 @@ public class SpawnerExportGump : DynamicGump
                 }
 
             case ButtonId_Import:
-                if (!ModernSpawnerAccess.CanImportExport(from))
-                {
-                    from.SendMessage(0x22, "You do not have access to import spawners.");
-                    return;
-                }
-
                 from.SendGump(new SpawnerImportGump(_spawner));
                 return;
 
@@ -385,6 +384,17 @@ public class SpawnerImportGump : DynamicGump
             return;
         }
 
+        // Every button here works with the export folder, so the whole gump answers only at the import/export level.
+        if (!ModernSpawnerAccess.CanImportExport(state.Mobile))
+        {
+            if (info.ButtonID != ButtonId_Cancel)
+            {
+                state.Mobile.SendMessage(0x22, "You do not have access to import or export spawners.");
+            }
+
+            return;
+        }
+
         if (_spawner.Deleted && info.ButtonID != ButtonId_Cancel)
         {
             return;
@@ -437,12 +447,6 @@ public class SpawnerImportGump : DynamicGump
 
     private void ImportFile(Mobile from, string fileName)
     {
-        if (!ModernSpawnerAccess.CanImportExport(from))
-        {
-            from.SendMessage(0x22, "You do not have access to import spawners.");
-            return;
-        }
-
         try
         {
             // Validate first
