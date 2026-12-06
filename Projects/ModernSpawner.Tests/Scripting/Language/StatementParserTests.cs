@@ -223,7 +223,7 @@ public class StatementParserTests
     [Fact]
     public void Root_PathAssignment_Parses()
     {
-        CompileValid("target.Hue = 5 trigMob.Hidden = true spawner.Name = \"a\" .. \"b\"");
+        CompileValid("target.Hue = 5 trigMob.Hidden = true spawner.Notes = \"a\" .. \"b\"");
     }
 
     [Fact]

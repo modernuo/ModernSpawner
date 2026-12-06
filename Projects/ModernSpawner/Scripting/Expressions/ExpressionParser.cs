@@ -234,17 +234,10 @@ public class ExpressionParser
             }
             else if (Match(TokenType.Dot))
             {
-                // Property access continuation
+                // A name's whole path is read in ParsePrimary, so a '.' here follows a call or a group, which
+                // have no properties.
                 var name = Consume(TokenType.Identifier, "Expected property name after '.'");
-                if (expr is PropertyAccessExpression propAccess)
-                {
-                    propAccess.PropertyPath.Add(name.Lexeme);
-                }
-                else
-                {
-                    // Can't access properties on non-property expressions
-                    throw Error($"Cannot access property '{name.Lexeme}' on expression");
-                }
+                throw Error(name, $"Cannot access property '{name.Lexeme}' on expression");
             }
             else
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Server.Commands;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.Spawners;
 
@@ -145,18 +146,19 @@ public sealed class StringLiteralExpression : ExpressionNode
 /// <summary>
 /// A root reference or a property read through one (e.g., trigMob, trigMob.Karma, target.Hits).
 /// Reading a property through a nil or deleted root is a runtime error; a bare root naming a deleted entity reads as nil.
-/// Caches the property path at construction to avoid allocations during evaluation.
+/// The property path is a <see cref="ScriptPropertyPath" />, bound by the binder (or on first use): it applies the
+/// deny-list, the script-visible list for <c>spawner</c>/<c>entry</c> and the [CommandProperty] read gate.
 /// </summary>
 public class PropertyAccessExpression : ExpressionNode
 {
     private readonly ObjectNameType _objectType;
-    private readonly string _cachedPropertyPath;
+    private ScriptPropertyPath _path;
     private bool _typeInfoResolved;
     private bool _isNumeric;
     private bool _isBoolean;
 
     public string ObjectName { get; }
-    public List<string> PropertyPath { get; }
+    public IReadOnlyList<string> PropertyPath { get; }
 
     public override bool IsNumeric => ResolveTypeInfo()._isNumeric;
     public override bool IsBoolean => ResolveTypeInfo()._isBoolean;
@@ -166,12 +168,18 @@ public class PropertyAccessExpression : ExpressionNode
         ObjectName = objectName;
         PropertyPath = propertyPath;
 
-        // Cache property path at construction (one-time string allocation)
-        _cachedPropertyPath = string.Join(".", propertyPath);
-
         // Parse object name at construction to avoid per-evaluation string operations
         _objectType = ParseObjectName(objectName);
     }
+
+    /// <summary>
+    /// The read path after the root, created at its source position the first time it is needed (normally by
+    /// the binder). Null for a bare root.
+    /// </summary>
+    internal ScriptPropertyPath Path =>
+        PropertyPath.Count == 0
+            ? null
+            : _path ??= ScriptPropertyPath.Create(ObjectName, PropertyPath, PropertyAccess.Read, Line, Column);
 
     public override ScriptValue Evaluate(ScriptFrame frame)
     {
@@ -185,7 +193,7 @@ public class PropertyAccessExpression : ExpressionNode
             return ScriptValue.FromObject(ResolveObject(frame));
         }
 
-        return ScriptValue.FromObject(PropertyAccessorCache.GetValue(ResolveRoot(frame), _cachedPropertyPath, '.'));
+        return Path.Read(ResolveRoot(frame));
     }
 
     /// <summary>
@@ -193,31 +201,26 @@ public class PropertyAccessExpression : ExpressionNode
     /// </summary>
     public override double EvaluateNumber(ScriptFrame frame)
     {
-        if (IsNumeric)
+        if (PropertyPath.Count == 0)
         {
-            return PropertyAccessorCache.GetNumericValue(ResolveRoot(frame), _cachedPropertyPath, '.');
+            return base.EvaluateNumber(frame);
         }
 
-        return base.EvaluateNumber(frame);
+        return Path.ReadNumber(ResolveRoot(frame));
     }
 
     /// <summary>
-    /// Boolean properties are read without boxing; numeric properties are always truthy.
+    /// The property is always read, so a nil link or a denied property fails; booleans, numbers and enums
+    /// read without boxing.
     /// </summary>
     public override bool EvaluateBoolean(ScriptFrame frame)
     {
-        if (IsBoolean)
+        if (PropertyPath.Count == 0)
         {
-            return PropertyAccessorCache.GetBooleanValue(ResolveRoot(frame), _cachedPropertyPath, '.');
+            return base.EvaluateBoolean(frame);
         }
 
-        if (IsNumeric)
-        {
-            ResolveRoot(frame);
-            return true;
-        }
-
-        return base.EvaluateBoolean(frame);
+        return Path.ReadTruthy(ResolveRoot(frame));
     }
 
     /// <summary>
@@ -233,19 +236,16 @@ public class PropertyAccessExpression : ExpressionNode
         var root = ResolveObject(frame);
         if (root == null)
         {
-            throw Error($"attempt to read '{_cachedPropertyPath}' through nil '{ObjectName}'");
+            throw Error($"attempt to read '{Path.Text}' through nil '{ObjectName}'");
         }
 
         if (root is IEntity { Deleted: true })
         {
-            throw Error($"attempt to read '{_cachedPropertyPath}' through deleted '{ObjectName}'");
+            throw Error($"attempt to read '{Path.Text}' through deleted '{ObjectName}'");
         }
 
         return root;
     }
-
-    /// <summary>The property path after the root, joined with '.'.</summary>
-    internal string PropertyPathText => _cachedPropertyPath;
 
     /// <summary>The root object this expression names, which may be null.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -262,9 +262,9 @@ public class PropertyAccessExpression : ExpressionNode
     }
 
     /// <summary>
-    /// Lazily resolves type information on first access.
-    /// This is done lazily because we need a concrete type to check property types,
-    /// which we may not have at parse time.
+    /// Lazily resolves whether the leaf is numeric or boolean, which picks the typed evaluation paths. For
+    /// <c>spawner</c> and <c>entry</c> the leaf type is known; for other roots it is read off the root's base
+    /// type, and a runtime type that disagrees falls back to the general read.
     /// </summary>
     private PropertyAccessExpression ResolveTypeInfo()
     {
@@ -273,20 +273,19 @@ public class PropertyAccessExpression : ExpressionNode
             return this;
         }
 
-        // Get the base type for this object reference
-        var baseType = _objectType switch
+        if (PropertyPath.Count > 0 && _objectType != ObjectNameType.Unknown)
         {
-            ObjectNameType.TriggeringMobile => typeof(Mobile),
-            ObjectNameType.Target           => typeof(IEntity), // Could be Mobile or Item
-            ObjectNameType.Spawner          => typeof(BaseSpawner),
-            ObjectNameType.Entry            => typeof(SpawnerEntry),
-            _                               => null
-        };
+            var leafType = Path.StaticLeafType;
+            if (leafType == null && _objectType is ObjectNameType.TriggeringMobile or ObjectNameType.Target)
+            {
+                var baseType = _objectType == ObjectNameType.TriggeringMobile ? typeof(Mobile) : typeof(IEntity);
+                leafType = PropertyAccessorCache.GetPropertyType(baseType, Path.Text, '.');
+            }
 
-        if (baseType != null && PropertyPath.Count > 0)
-        {
-            _isNumeric = PropertyAccessorCache.IsNumericProperty(baseType, _cachedPropertyPath, '.');
-            _isBoolean = PropertyAccessorCache.IsBooleanProperty(baseType, _cachedPropertyPath, '.');
+            _isNumeric = leafType != null && !leafType.IsEnum && Type.GetTypeCode(leafType) is TypeCode.SByte
+                or TypeCode.Byte or TypeCode.Int16 or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32
+                or TypeCode.Int64 or TypeCode.UInt64 or TypeCode.Single or TypeCode.Double or TypeCode.Decimal;
+            _isBoolean = leafType == typeof(bool);
         }
 
         _typeInfoResolved = true;

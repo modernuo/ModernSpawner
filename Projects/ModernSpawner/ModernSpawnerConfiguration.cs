@@ -16,6 +16,9 @@ public static class ModernSpawnerConfiguration
     /// </summary>
     public static void Configure()
     {
+        // Shard access settings (modernSpawner.access.*, modernSpawner.audit.*).
+        ModernSpawnerAccess.Configure();
+
         // Skill triggers listen on SkillEvents.SkillUsed; nothing else subscribes for them.
         ModernSpawnerEvents.Configure();
 

@@ -1,0 +1,369 @@
+using System;
+using Server.Commands;
+using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Mobiles;
+using Xunit;
+using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
+
+namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
+
+/// <summary>
+/// Property paths (spec §5.6): reads and writes are gated by <c>[CommandProperty]</c> at the shard's script
+/// level, a fixed deny-list applies at every level, and the script's own spawner and entry are reached only
+/// through the curated script-visible list.
+/// </summary>
+[Collection("Sequential ModernSpawner Tests")]
+public sealed class ScriptAccessTests : IDisposable
+{
+    private readonly ModernSpawner _spawner;
+
+    public ScriptAccessTests()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        _spawner = new ModernSpawner();
+    }
+
+    public void Dispose()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        _spawner.Delete();
+    }
+
+    private static LanguageScript CompileValid(string source, ScriptKind kind = ScriptKind.EntrySpawn)
+    {
+        var script = ScriptCompiler.Compile(source, kind);
+        Assert.True(script.IsValid, script.Errors.Count > 0 ? script.Errors[0].ToString() : "no errors");
+        return script;
+    }
+
+    private static ScriptError CompileError(string source, ScriptKind kind = ScriptKind.EntrySpawn)
+    {
+        var script = ScriptCompiler.Compile(source, kind);
+        Assert.False(script.IsValid, $"'{source}' compiled");
+        return script.Errors[0];
+    }
+
+    private void Execute(LanguageScript script, Mobile trigMob, ModernSpawnerEntry entry = null)
+    {
+        var frame = new ScriptFrame();
+        frame.Initialize(script, _spawner, entry, null, trigMob);
+        script.Body.Execute(frame);
+    }
+
+    private ScriptRuntimeError ExecuteFailing(LanguageScript script, Mobile trigMob) =>
+        Assert.Throws<ScriptRuntimeError>(() => Execute(script, trigMob));
+
+    private bool When(string source, Mobile trigMob) =>
+        ScriptRunner.EvaluateCondition(CompileValid(source, ScriptKind.TriggerWhen), _spawner, null, trigMob);
+
+    [Fact]
+    public void Read_AtScriptLevel_Works()
+    {
+        var mobile = new PlayerMobile { Karma = 25 };
+        try
+        {
+            Assert.True(When("trigMob.Karma == 25", mobile));
+            Assert.True(When("trigMob.karma > 0 and trigMob.Female == false", mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_AtScriptLevel_Works()
+    {
+        var mobile = new PlayerMobile();
+        try
+        {
+            Execute(CompileValid("trigMob.Karma = 40\ntrigMob.Title = \"the brave\""), mobile);
+
+            Assert.Equal(40, mobile.Karma);
+            Assert.Equal("the brave", mobile.Title);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_AboveScriptLevel_IsDenied()
+    {
+        // Mobile.NextSkillTime is [CommandProperty(AccessLevel.Administrator)]: above the GameMaster default.
+        var mobile = new PlayerMobile { NextSkillTime = 7 };
+        try
+        {
+            var error = ExecuteFailing(CompileValid("\n  trigMob.NextSkillTime = 5"), mobile);
+
+            Assert.Contains("access denied", error.Reason);
+            Assert.Equal(2, error.Line);
+            Assert.Equal(3, error.Column);
+            Assert.Equal(7, mobile.NextSkillTime);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void Read_AboveScriptLevel_IsDenied()
+    {
+        var mobile = new PlayerMobile();
+        try
+        {
+            var error = ExecuteFailing(CompileValid("local t = trigMob.NextSkillTime"), mobile);
+
+            Assert.Contains("access denied", error.Reason);
+            Assert.False(When("trigMob.NextSkillTime >= 0", mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_AboveDefault_AllowedAtRaisedScriptLevel()
+    {
+        ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Administrator);
+        var mobile = new PlayerMobile();
+        try
+        {
+            Execute(CompileValid("trigMob.NextSkillTime = 5"), mobile);
+
+            Assert.Equal(5, mobile.NextSkillTime);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("trigMob.AccessLevel = 4")]
+    [InlineData("trigMob.accesslevel = 4")]
+    [InlineData("local a = trigMob.Account")]
+    [InlineData("local s = trigMob.Serial")]
+    [InlineData("local d = target.Deleted")]
+    [InlineData("trigMob.Player = false")]
+    [InlineData("local s = trigMob.Combatant.Serial")]
+    [InlineData("local s = spawner.Serial")]
+    public void DenyList_AccessLevel_AtDeveloperLevel_IsDenied(string source)
+    {
+        // Ruling R4: the deny-list is checked on segment names at compile time, at every level.
+        ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Developer);
+
+        var error = CompileError(source);
+
+        Assert.Contains("access denied", error.Message);
+    }
+
+    [Fact]
+    public void DenyList_IsCompileError_InWhenConditions()
+    {
+        Assert.Contains("access denied", CompileError("trigMob.AccessLevel > 0", ScriptKind.TriggerWhen).Message);
+    }
+
+    [Fact]
+    public void DenyList_RuntimePath_IsDenied()
+    {
+        // A path that reaches the resolver without the binder (setOn with a non-literal path) is still denied.
+        ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Owner);
+        var mobile = new PlayerMobile();
+        try
+        {
+            var path = ScriptPropertyPath.Create("trigMob", ["AccessLevel"], PropertyAccess.Write, 3, 4);
+
+            var error = Assert.Throws<ScriptRuntimeError>(() => path.Write(mobile, ScriptValue.From(4)));
+
+            Assert.Contains("access denied", error.Reason);
+            Assert.Equal(3, error.Line);
+            Assert.Equal(AccessLevel.Player, mobile.AccessLevel);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void NoCommandProperty_IsUnreachable()
+    {
+        // Mobile.NextCombatTime is public but has no [CommandProperty].
+        var mobile = new PlayerMobile();
+        try
+        {
+            Assert.Contains("not a script-visible property", ExecuteFailing(CompileValid("local t = trigMob.NextCombatTime"), mobile).Reason);
+            Assert.Contains("not a script-visible property", ExecuteFailing(CompileValid("trigMob.NextCombatTime = 1"), mobile).Reason);
+            Assert.False(When("trigMob.NextCombatTime >= 0", mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void MissingProperty_IsRuntimeError()
+    {
+        var mobile = new PlayerMobile();
+        try
+        {
+            Assert.Contains("NoSuchThing", ExecuteFailing(CompileValid("local t = trigMob.NoSuchThing"), mobile).Reason);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void NilIntermediate_IsRuntimeError()
+    {
+        var mobile = new PlayerMobile();
+        try
+        {
+            // Combatant is null: reads and writes through it fail; truthiness reads perform the read too.
+            Assert.Contains("nil", ExecuteFailing(CompileValid("local h = trigMob.Combatant.Hits"), mobile).Reason);
+            Assert.Contains("nil", ExecuteFailing(CompileValid("trigMob.Combatant.Hits = 1"), mobile).Reason);
+            Assert.False(When("trigMob.Combatant.Hits", mobile));
+            Assert.False(When("trigMob.Combatant.Female or true", mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void ConversionFailure_IsRuntimeErrorAtStatement()
+    {
+        var mobile = new PlayerMobile { Karma = 3 };
+        try
+        {
+            var error = ExecuteFailing(CompileValid("local x = 1\n trigMob.Karma = \"lots\""), mobile);
+
+            Assert.Equal(2, error.Line);
+            Assert.Equal(2, error.Column);
+            Assert.Contains("Karma", error.Reason);
+            Assert.Equal(3, mobile.Karma);
+
+            Assert.Contains("Karma", ExecuteFailing(CompileValid("trigMob.Karma = nil"), mobile).Reason);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void Spawner_AllowList_ReadWrite()
+    {
+        Execute(CompileValid("spawner.Notes = \"x\"\nspawner.HoldSequence = true"), null);
+
+        Assert.Equal("x", _spawner.Notes);
+        Assert.True(_spawner.HoldSequence);
+
+        Assert.True(When("spawner.Notes == \"x\" and spawner.Running ~= nil and spawner.HomeRange >= 0", null));
+
+        var readOnly = CompileError("spawner.HomeRange = 3");
+        Assert.Contains("read-only", readOnly.Message);
+        Assert.Equal(1, readOnly.Line);
+        Assert.Equal(1, readOnly.Column);
+    }
+
+    [Fact]
+    public void Spawner_NotInAllowList_IsCompileError()
+    {
+        Assert.Contains("not script-visible", CompileError("local x = spawner.MinDelay").Message);
+        Assert.Contains("not script-visible", CompileError("spawner.Notes.Length > 0", ScriptKind.TriggerWhen).Message);
+    }
+
+    [Fact]
+    public void Entry_AllowList_Reads()
+    {
+        var entry = (ModernSpawnerEntry)_spawner.AddEntry("Rat", 100, 3, false);
+        entry.Subgroup = 2;
+
+        var script = CompileValid("if entry.Subgroup == 2 and entry.SpawnedName == \"Rat\" then spawner.Notes = entry.SpawnedMaxCount end");
+        Execute(script, null, entry);
+
+        Assert.Equal("3", _spawner.Notes);
+    }
+
+    [Fact]
+    public void Entry_NotInAllowList_IsCompileError()
+    {
+        Assert.Contains("not script-visible", CompileError("local x = entry.Spawned").Message);
+        Assert.Contains("read-only", CompileError("entry.Subgroup = 1").Message);
+    }
+
+    [Fact]
+    public void InlineCache_SecondTypeStillCorrect()
+    {
+        var script = CompileValid("trigMob.Karma = trigMob.Karma + 1", ScriptKind.EntrySpawn);
+        var condition = CompileValid("trigMob.Karma > 10 and trigMob.Fame >= 100", ScriptKind.TriggerWhen);
+
+        var player = new PlayerMobile { Karma = 10, Fame = 100 };
+        var rat = new Rat { Karma = 20, Fame = 50 };
+        try
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                Execute(script, player);
+                Execute(script, rat);
+            }
+
+            Assert.Equal(13, player.Karma);
+            Assert.Equal(23, rat.Karma);
+
+            Assert.True(ScriptRunner.EvaluateCondition(condition, _spawner, null, player));
+            Assert.False(ScriptRunner.EvaluateCondition(condition, _spawner, null, rat));
+            Assert.True(ScriptRunner.EvaluateCondition(condition, _spawner, null, player));
+        }
+        finally
+        {
+            player.Delete();
+            rat.Delete();
+        }
+    }
+
+    [Fact]
+    public void ScriptLevelChange_IsSeenByCachedPath()
+    {
+        var mobile = new PlayerMobile { NextSkillTime = 1 };
+        try
+        {
+            var script = CompileValid("trigMob.NextSkillTime = 9");
+            ExecuteFailing(script, mobile);
+
+            ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Administrator);
+            Execute(script, mobile);
+
+            Assert.Equal(9, mobile.NextSkillTime);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void EnumRead_ComparesByName()
+    {
+        var rat = new Rat();
+        try
+        {
+            Assert.True(When("trigMob.Direction == \"North\" or trigMob.Direction ~= \"North\"", rat));
+        }
+        finally
+        {
+            rat.Delete();
+        }
+    }
+}

@@ -40,7 +40,11 @@ internal static class Binder
                 }
             case PropertyAssignStatement assign:
                 {
-                    Bind(assign.Target, kind, errors);
+                    if (BindRoot(assign.Target, kind, errors))
+                    {
+                        BindPath(assign.Path, assign.Line, assign.Column, errors);
+                    }
+
                     Bind(assign.Value, kind, errors);
                     break;
                 }
@@ -85,9 +89,9 @@ internal static class Binder
                 }
             case PropertyAccessExpression access:
                 {
-                    if (!RootKinds(access.ObjectName).Includes(kind))
+                    if (BindRoot(access, kind, errors) && access.Path != null)
                     {
-                        errors.Add(Error(access, $"'{access.ObjectName}' is not available in {kind}"));
+                        BindPath(access.Path, access.Line, access.Column, errors);
                     }
 
                     break;
@@ -108,6 +112,30 @@ internal static class Binder
                     Bind(group.Inner, kind, errors);
                     break;
                 }
+        }
+    }
+
+    /// <summary>Checks that the hook provides the root; false (with an error recorded) when it does not.</summary>
+    private static bool BindRoot(PropertyAccessExpression access, ScriptKind kind, List<ScriptError> errors)
+    {
+        if (RootKinds(access.ObjectName).Includes(kind))
+        {
+            return true;
+        }
+
+        errors.Add(Error(access, $"'{access.ObjectName}' is not available in {kind}"));
+        return false;
+    }
+
+    /// <summary>
+    /// Binds a property path (spec §5.6): the deny-list, and for <c>spawner</c> and <c>entry</c> the
+    /// script-visible list. Paths through a name that is not a root are left to the parser, which reports it.
+    /// </summary>
+    private static void BindPath(ScriptPropertyPath path, int line, int column, List<ScriptError> errors)
+    {
+        if (path.CompileError != null && PropertyAccessExpression.IsRootName(path.RootName))
+        {
+            errors.Add(new ScriptError(path.CompileError, line, column));
         }
     }
 

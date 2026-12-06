@@ -1,6 +1,6 @@
 using System;
+using Server.Commands;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
-using Server.Engines.Spawners;
 
 namespace Server.Engines.ModernSpawner.Scripting.Language;
 
@@ -85,11 +85,15 @@ public sealed class LocalAssignStatement : Statement
 }
 
 /// <summary>
-/// <c>root.Path = expr</c>: a property write through a root. Writing through a nil or deleted root is a
-/// runtime error.
+/// <c>root.Path = expr</c>: a property write through a root. The value is converted to the property's type
+/// (spec §5.5) and written through a write-mode <see cref="ScriptPropertyPath" />, so the deny-list, the
+/// script-visible list and the [CommandProperty] write gate all apply. Writing through a nil or deleted root, a
+/// denied or missing property, and a failed conversion are runtime errors at this statement.
 /// </summary>
 public sealed class PropertyAssignStatement : Statement
 {
+    private ScriptPropertyPath _path;
+
     public PropertyAccessExpression Target { get; }
 
     public ExpressionNode Value { get; }
@@ -100,25 +104,28 @@ public sealed class PropertyAssignStatement : Statement
         Value = value;
     }
 
+    /// <summary>The write path, created at this statement's position the first time it is needed (normally by the binder).</summary>
+    internal ScriptPropertyPath Path =>
+        _path ??= ScriptPropertyPath.Create(Target.ObjectName, Target.PropertyPath, PropertyAccess.Write, Line, Column);
+
     public override StatementResult Execute(ScriptFrame frame)
     {
+        var path = Path;
+
+        // The value first, as Lua does, so a root deleted while it is computed is seen below.
+        var value = Value.Evaluate(frame);
         var root = Target.ResolveObject(frame);
         if (root == null)
         {
-            throw Error($"attempt to write '{Target.PropertyPathText}' through nil '{Target.ObjectName}'");
+            throw Error($"attempt to write '{path.Text}' through nil '{Target.ObjectName}'");
         }
 
         if (root is IEntity { Deleted: true })
         {
-            throw Error($"attempt to write '{Target.PropertyPathText}' through deleted '{Target.ObjectName}'");
+            throw Error($"attempt to write '{path.Text}' through deleted '{Target.ObjectName}'");
         }
 
-        var value = Value.Evaluate(frame).ToObject();
-        if (!PropertyAccessorCache.SetValue(root, Target.PropertyPathText, value, '.'))
-        {
-            throw Error($"cannot set '{Target.ObjectName}.{Target.PropertyPathText}'");
-        }
-
+        path.Write(root, value);
         return StatementResult.Continue;
     }
 }

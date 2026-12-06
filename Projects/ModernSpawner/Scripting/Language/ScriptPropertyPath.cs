@@ -1,0 +1,562 @@
+using System;
+using System.Collections.Generic;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Server.Commands;
+
+namespace Server.Engines.ModernSpawner.Scripting.Language;
+
+/// <summary>
+/// One property path after a root (<c>trigMob.Combatant.Hits</c>), bound when the script compiles and read or
+/// written many times (spec §5.6).
+/// <list type="bullet">
+/// <item>A fixed deny-list (<c>AccessLevel</c>, <c>Account</c>, <c>Serial</c>, <c>Deleted</c>, <c>Player</c>)
+/// is checked on every segment name, ignoring case, at every level. It needs no type, so it is a compile
+/// error, and it is checked again at run time for paths built without the binder.</item>
+/// <item><c>spawner</c> and <c>entry</c> paths resolve at compile time through
+/// <see cref="ScriptVisibleProperties" />.</item>
+/// <item>Every other root resolves per runtime type through
+/// <see cref="Properties.GetPropertyInfoChain(AccessLevel, Type, string, PropertyAccess, out string)" /> at
+/// <see cref="ModernSpawnerAccess.ScriptLevel" />, so reads need <c>[CommandProperty]</c> with a read level at
+/// or below it and writes also need the leaf's write level. The chain compiles to typed delegates, so numbers,
+/// booleans and enums read without boxing, and a one-entry inline cache maps the last runtime type to its
+/// chain without allocating on a hit.</item>
+/// </list>
+/// Every failure is a <see cref="ScriptRuntimeError" /> at the path's line and column.
+/// </summary>
+public sealed class ScriptPropertyPath
+{
+    private const int MaxEnumBoxes = 64;
+
+    private static readonly string[] _denyList = ["AccessLevel", "Account", "Serial", "Deleted", "Player"];
+
+    // Every resolved chain, so a path that meets a type another path already resolved compiles nothing.
+    private static readonly Dictionary<(Type, string, PropertyAccess, AccessLevel), Chain> _chains = new();
+
+    private readonly string[] _segments;
+
+    // The chain of a spawner or entry path, fixed at compile time; null for paths resolved per runtime type.
+    private readonly Chain _fixed;
+
+    // The inline cache: the chain of the last runtime type this path met.
+    private Chain _last;
+
+    private ScriptPropertyPath(
+        string rootName, string[] segments, PropertyAccess access, int line, int column, ScriptVisibleRoot visibleRoot,
+        bool isVisibleRoot
+    )
+    {
+        RootName = rootName;
+        _segments = segments;
+        Text = string.Join('.', segments);
+        Access = access;
+        Line = line;
+        Column = column;
+
+        CompileError = CheckDenyList(segments);
+        if (isVisibleRoot)
+        {
+            CompileError ??= BindVisible(visibleRoot, out _fixed);
+            _fixed ??= Chain.Failed(null, AccessLevel.Owner, CompileError);
+            StaticLeafType = _fixed.LeafType;
+        }
+    }
+
+    /// <summary>The root the path is read through, as written.</summary>
+    public string RootName { get; }
+
+    /// <summary>The path after the root, joined with '.'.</summary>
+    public string Text { get; }
+
+    public PropertyAccess Access { get; }
+
+    public int Line { get; }
+
+    public int Column { get; }
+
+    /// <summary>The error binding found without a runtime type, or null. A path with one fails every run.</summary>
+    public string CompileError { get; }
+
+    /// <summary>The leaf's CLR type when the root's type is known at compile time (spawner, entry); else null.</summary>
+    public Type StaticLeafType { get; }
+
+    private string Display => $"{RootName}.{Text}";
+
+    /// <summary>
+    /// A path through <paramref name="rootName" />: <c>spawner</c> and <c>entry</c> bind to the script-visible
+    /// list; any other root resolves per runtime type.
+    /// </summary>
+    public static ScriptPropertyPath Create(
+        string rootName, IReadOnlyList<string> segments, PropertyAccess access, int line, int column
+    )
+    {
+        var copy = new string[segments.Count];
+        for (var i = 0; i < copy.Length; i++)
+        {
+            copy[i] = segments[i];
+        }
+
+        return rootName switch
+        {
+            "spawner" => new ScriptPropertyPath(rootName, copy, access, line, column, ScriptVisibleRoot.Spawner, true),
+            "entry"   => new ScriptPropertyPath(rootName, copy, access, line, column, ScriptVisibleRoot.Entry, true),
+            _         => new ScriptPropertyPath(rootName, copy, access, line, column, default, false)
+        };
+    }
+
+    /// <summary>Whether <paramref name="name" /> is on the deny-list, ignoring case.</summary>
+    public static bool IsDenied(string name)
+    {
+        foreach (var denied in _denyList)
+        {
+            if (string.Equals(denied, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Reads the path through <paramref name="root" />, which is neither null nor deleted.</summary>
+    public ScriptValue Read(object root)
+    {
+        var chain = Resolve(root);
+        switch (chain.Kind)
+        {
+            case LeafKind.Number:
+                {
+                    return ScriptValue.From(ReadNumber(chain, root));
+                }
+            case LeafKind.Boolean:
+                {
+                    return ScriptValue.From(ReadBoolean(chain, root));
+                }
+            case LeafKind.Enum:
+                {
+                    return ScriptValue.FromObject(ReadEnum(chain, root));
+                }
+            default:
+                {
+                    if (!chain.ObjectGetter(root, out var value))
+                    {
+                        throw NilIntermediate("read");
+                    }
+
+                    return ScriptValue.FromObject(value);
+                }
+        }
+    }
+
+    /// <summary>Reads the path as a number; a numeric leaf reads without boxing.</summary>
+    public double ReadNumber(object root)
+    {
+        var chain = Resolve(root);
+        if (chain.Kind == LeafKind.Number)
+        {
+            return ReadNumber(chain, root);
+        }
+
+        var value = Read(root);
+        if (value.Kind != ScriptValueKind.Number)
+        {
+            throw Error($"number expected, got {value.TypeName}");
+        }
+
+        return value.Number;
+    }
+
+    /// <summary>
+    /// Reads the path for its truthiness. The read always happens, so a nil link or a denied property fails
+    /// here as it would for any other read; booleans, numbers and enums read without boxing.
+    /// </summary>
+    public bool ReadTruthy(object root)
+    {
+        var chain = Resolve(root);
+        switch (chain.Kind)
+        {
+            case LeafKind.Boolean:
+                {
+                    return ReadBoolean(chain, root);
+                }
+            case LeafKind.Number:
+                {
+                    ReadNumber(chain, root);
+                    return true;
+                }
+            case LeafKind.Enum:
+                {
+                    if (!chain.EnumGetter(root, out _))
+                    {
+                        throw NilIntermediate("read");
+                    }
+
+                    return true;
+                }
+            default:
+                {
+                    return Read(root).IsTruthy;
+                }
+        }
+    }
+
+    /// <summary>
+    /// Converts <paramref name="value" /> to the leaf's type (spec §5.5) and writes it through
+    /// <paramref name="root" />, which is neither null nor deleted.
+    /// </summary>
+    public void Write(object root, in ScriptValue value)
+    {
+        var chain = Resolve(root);
+        if (chain.Setter == null)
+        {
+            throw Error($"'{Display}' cannot be written");
+        }
+
+        if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
+        {
+            throw Error($"cannot assign to '{Display}': {conversionError}");
+        }
+
+        if (!chain.Setter(root, converted))
+        {
+            throw NilIntermediate("write");
+        }
+    }
+
+    private double ReadNumber(Chain chain, object root)
+    {
+        if (!chain.NumberGetter(root, out var value))
+        {
+            throw NilIntermediate("read");
+        }
+
+        return value;
+    }
+
+    private bool ReadBoolean(Chain chain, object root)
+    {
+        if (!chain.BooleanGetter(root, out var value))
+        {
+            throw NilIntermediate("read");
+        }
+
+        return value;
+    }
+
+    /// <summary>An enum leaf's value, boxed once per distinct value and reused, so repeated reads do not allocate.</summary>
+    private object ReadEnum(Chain chain, object root)
+    {
+        if (!chain.EnumGetter(root, out var raw))
+        {
+            throw NilIntermediate("read");
+        }
+
+        if (chain.EnumBoxes.TryGetValue(raw, out var boxed))
+        {
+            return boxed;
+        }
+
+        boxed = Enum.ToObject(chain.LeafType, raw);
+        if (chain.EnumBoxes.Count < MaxEnumBoxes)
+        {
+            chain.EnumBoxes[raw] = boxed;
+        }
+
+        return boxed;
+    }
+
+    private Chain Resolve(object root)
+    {
+        var chain = _fixed;
+        if (chain == null)
+        {
+            var type = root.GetType();
+            var level = ModernSpawnerAccess.ScriptLevel;
+
+            chain = _last;
+            if (chain == null || chain.RootType != type || chain.Level != level)
+            {
+                ref var shared = ref CollectionsMarshal.GetValueRefOrAddDefault(_chains, (type, Text, Access, level), out _);
+                chain = shared ??= Build(type, level);
+                _last = chain;
+            }
+        }
+
+        if (chain.Error != null)
+        {
+            throw Error(chain.Error);
+        }
+
+        return chain;
+    }
+
+    /// <summary>Resolves the path on <paramref name="type" /> at <paramref name="level" />, gated by [CommandProperty].</summary>
+    private Chain Build(Type type, AccessLevel level)
+    {
+        if (CompileError != null)
+        {
+            return Chain.Failed(type, level, CompileError);
+        }
+
+        var properties = Properties.GetPropertyInfoChain(level, type, Text, Access, out var failReason);
+        if (properties == null)
+        {
+            return Chain.Failed(type, level, DescribeFailure(type, failReason));
+        }
+
+        var error = Chain.Validate(properties, Access);
+        return error != null
+            ? Chain.Failed(type, level, $"'{Display}' on {type.Name}: {error}")
+            : Chain.Compile(type, level, properties, Access);
+    }
+
+    /// <summary>
+    /// Why a gated resolution failed: the property exists above the script level (access denied), it exists but
+    /// cannot be written, or scripts cannot see it at all (no such property, or no [CommandProperty]).
+    /// </summary>
+    private string DescribeFailure(Type type, string failReason)
+    {
+        if (Properties.GetPropertyInfoChain(AccessLevel.Owner, type, Text, Access, out _) != null)
+        {
+            return $"access denied: '{Display}' on {type.Name}: {failReason}";
+        }
+
+        if ((Access & PropertyAccess.Write) != 0 &&
+            Properties.GetPropertyInfoChain(AccessLevel.Owner, type, Text, PropertyAccess.Read, out _) != null)
+        {
+            return $"'{Display}' on {type.Name} is read-only";
+        }
+
+        return $"'{Display}' is not a script-visible property of {type.Name}: {failReason}";
+    }
+
+    private string BindVisible(ScriptVisibleRoot root, out Chain chain)
+    {
+        chain = null;
+        if (_segments.Length != 1)
+        {
+            return $"'{Display}' is not script-visible: only direct properties of {RootName} can be used";
+        }
+
+        if (!ScriptVisibleProperties.TryGet(root, _segments[0], out var property, out var writable))
+        {
+            return $"'{Display}' is not script-visible";
+        }
+
+        if ((Access & PropertyAccess.Write) != 0 && !writable)
+        {
+            return $"'{Display}' is read-only";
+        }
+
+        chain = Chain.Compile(ScriptVisibleProperties.RootType(root), AccessLevel.Owner, [property], Access);
+        return null;
+    }
+
+    private static string CheckDenyList(string[] segments)
+    {
+        foreach (var segment in segments)
+        {
+            if (IsDenied(segment))
+            {
+                return $"access denied: scripts may not read or write '{segment}'";
+            }
+        }
+
+        return null;
+    }
+
+    private ScriptRuntimeError NilIntermediate(string verb) => Error($"attempt to {verb} '{Display}' through a nil value");
+
+    private ScriptRuntimeError Error(string message) => new(message, Line, Column);
+
+    private enum LeafKind : byte
+    {
+        Other,
+        Number,
+        Boolean,
+        Enum
+    }
+
+    /// <summary>Reads a chain's leaf; false when a link before the leaf is null.</summary>
+    private delegate bool ChainGetter<T>(object root, out T value);
+
+    /// <summary>Writes a chain's leaf; false when a link before the leaf is null.</summary>
+    private delegate bool ChainSetter(object root, object value);
+
+    /// <summary>A path resolved on one root type, compiled to typed delegates, or the reason it cannot be.</summary>
+    private sealed class Chain
+    {
+        public Type RootType { get; private init; }
+
+        public AccessLevel Level { get; private init; }
+
+        public string Error { get; private init; }
+
+        public Type LeafType { get; private init; }
+
+        public LeafKind Kind { get; private init; }
+
+        public ChainGetter<double> NumberGetter { get; private init; }
+
+        public ChainGetter<bool> BooleanGetter { get; private init; }
+
+        public ChainGetter<long> EnumGetter { get; private init; }
+
+        public ChainGetter<object> ObjectGetter { get; private init; }
+
+        public ChainSetter Setter { get; private init; }
+
+        public Dictionary<long, object> EnumBoxes { get; private init; }
+
+        public static Chain Failed(Type rootType, AccessLevel level, string error) =>
+            new() { RootType = rootType, Level = level, Error = error };
+
+        /// <summary>Why the chain cannot be compiled for <paramref name="access" />, or null.</summary>
+        public static string Validate(PropertyInfo[] properties, PropertyAccess access)
+        {
+            for (var i = 0; i < properties.Length; i++)
+            {
+                var property = properties[i];
+                var getter = property.GetGetMethod();
+                var isLeaf = i == properties.Length - 1;
+                var type = property.PropertyType;
+
+                if (type.IsByRef || type.IsPointer || type.IsByRefLike)
+                {
+                    return $"'{property.Name}' cannot be used by scripts";
+                }
+
+                if ((!isLeaf || (access & PropertyAccess.Read) != 0) && (getter == null || getter.IsStatic))
+                {
+                    return $"'{property.Name}' cannot be read";
+                }
+
+                if (!isLeaf && (access & PropertyAccess.Write) != 0 && type.IsValueType)
+                {
+                    return $"cannot write through '{property.Name}', which is a value";
+                }
+
+                if (isLeaf && (access & PropertyAccess.Write) != 0)
+                {
+                    var setter = property.GetSetMethod();
+                    if (setter == null || setter.IsStatic)
+                    {
+                        return $"'{property.Name}' is read-only";
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        public static Chain Compile(Type rootType, AccessLevel level, PropertyInfo[] properties, PropertyAccess access)
+        {
+            var leafType = properties[^1].PropertyType;
+            var kind = leafType == typeof(bool) ? LeafKind.Boolean
+                : leafType.IsEnum ? LeafKind.Enum
+                : IsNumericType(leafType) ? LeafKind.Number
+                : LeafKind.Other;
+
+            var canRead = (access & PropertyAccess.Read) != 0;
+
+            return new Chain
+            {
+                RootType = rootType,
+                Level = level,
+                LeafType = leafType,
+                Kind = kind,
+                NumberGetter = canRead && kind == LeafKind.Number
+                    ? CompileGetter<double>(rootType, properties, leaf => Expression.Convert(leaf, typeof(double)))
+                    : null,
+                BooleanGetter = canRead && kind == LeafKind.Boolean
+                    ? CompileGetter<bool>(rootType, properties, leaf => leaf)
+                    : null,
+                EnumGetter = canRead && kind == LeafKind.Enum
+                    ? CompileGetter<long>(
+                        rootType,
+                        properties,
+                        leaf => Expression.Convert(Expression.Convert(leaf, Enum.GetUnderlyingType(leafType)), typeof(long))
+                    )
+                    : null,
+                ObjectGetter = canRead
+                    ? CompileGetter<object>(rootType, properties, leaf => Expression.Convert(leaf, typeof(object)))
+                    : null,
+                Setter = (access & PropertyAccess.Write) != 0 ? CompileSetter(rootType, properties) : null,
+                EnumBoxes = kind == LeafKind.Enum ? new Dictionary<long, object>() : null
+            };
+        }
+
+        private static ChainGetter<T> CompileGetter<T>(
+            Type rootType, PropertyInfo[] properties, Func<Expression, Expression> convertLeaf
+        )
+        {
+            var root = Expression.Parameter(typeof(object), "root");
+            var result = Expression.Parameter(typeof(T).MakeByRefType(), "value");
+            var exit = Expression.Label(typeof(bool), "exit");
+            var variables = new List<ParameterExpression>();
+            var body = new List<Expression>();
+
+            var leaf = Navigate(Expression.Convert(root, rootType), properties, exit, variables, body);
+
+            body.Add(Expression.Assign(result, convertLeaf(Expression.Property(leaf, properties[^1]))));
+            body.Add(Expression.Label(exit, Expression.Constant(true)));
+
+            return Expression.Lambda<ChainGetter<T>>(Expression.Block(typeof(bool), variables, body), root, result).Compile();
+        }
+
+        private static ChainSetter CompileSetter(Type rootType, PropertyInfo[] properties)
+        {
+            var root = Expression.Parameter(typeof(object), "root");
+            var value = Expression.Parameter(typeof(object), "value");
+            var exit = Expression.Label(typeof(bool), "exit");
+            var variables = new List<ParameterExpression>();
+            var body = new List<Expression>();
+
+            var leaf = properties[^1];
+            var owner = Navigate(Expression.Convert(root, rootType), properties, exit, variables, body);
+
+            body.Add(Expression.Assign(Expression.Property(owner, leaf), Expression.Convert(value, leaf.PropertyType)));
+            body.Add(Expression.Label(exit, Expression.Constant(true)));
+
+            return Expression.Lambda<ChainSetter>(Expression.Block(typeof(bool), variables, body), root, value).Compile();
+        }
+
+        /// <summary>
+        /// Emits the reads of every link before the leaf into locals, returning false from the delegate when a
+        /// reference link is null, and gives back the expression that owns the leaf.
+        /// </summary>
+        private static Expression Navigate(
+            Expression current, PropertyInfo[] properties, LabelTarget exit, List<ParameterExpression> variables,
+            List<Expression> body
+        )
+        {
+            for (var i = 0; i < properties.Length - 1; i++)
+            {
+                var type = properties[i].PropertyType;
+                var link = Expression.Variable(type, properties[i].Name);
+                variables.Add(link);
+                body.Add(Expression.Assign(link, Expression.Property(current, properties[i])));
+
+                if (!type.IsValueType)
+                {
+                    body.Add(
+                        Expression.IfThen(
+                            Expression.ReferenceEqual(link, Expression.Constant(null, type)),
+                            Expression.Return(exit, Expression.Constant(false))
+                        )
+                    );
+                }
+
+                current = link;
+            }
+
+            return current;
+        }
+
+        private static bool IsNumericType(Type type) =>
+            Type.GetTypeCode(type) is TypeCode.SByte or TypeCode.Byte or TypeCode.Int16 or TypeCode.UInt16
+                or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64 or TypeCode.Single
+                or TypeCode.Double or TypeCode.Decimal;
+    }
+}
