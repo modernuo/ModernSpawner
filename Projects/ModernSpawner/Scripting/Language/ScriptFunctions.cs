@@ -14,6 +14,12 @@ public static class ScriptFunctions
 {
     private const int DefaultNearbyRange = 20;
 
+    /// <summary>
+    /// The widest range, in tiles, any script function or action searches or reaches: ranges beyond it are clamped
+    /// to it silently, so a script cannot scan a whole map.
+    /// </summary>
+    public const int MaxRange = 64;
+
     private static readonly Dictionary<string, ScriptFunction> _functions = CreateBuiltIns();
 
     /// <summary>Finds a function by its exact name. For compile time only; run time holds bound functions.</summary>
@@ -116,10 +122,17 @@ public static class ScriptFunctions
         return hour;
     }
 
-    /// <summary>playersNearby([range]): living, visible players within range of the spawner (default 20).</summary>
+    /// <summary>A range clamped to 0..<see cref="MaxRange" />; NaN is 0.</summary>
+    internal static int ClampRange(double range) =>
+        double.IsNaN(range) || range <= 0 ? 0 : range >= MaxRange ? MaxRange : (int)range;
+
+    /// <summary>
+    /// playersNearby([range]): living, visible players within range of the spawner (default 20, at most
+    /// <see cref="MaxRange" />).
+    /// </summary>
     private static ScriptValue PlayersNearby(ScriptFrame frame, ExpressionNode[] args)
     {
-        var range = args.Length > 0 ? (int)args[0].EvaluateNumber(frame) : DefaultNearbyRange;
+        var range = args.Length > 0 ? ClampRange(args[0].EvaluateNumber(frame)) : DefaultNearbyRange;
         var spawner = frame.Spawner;
 
         if (spawner?.Map == null || spawner.Map == Map.Internal)
@@ -139,10 +152,13 @@ public static class ScriptFunctions
         return ScriptValue.From(count);
     }
 
-    /// <summary>mobilesNearby([range]): living mobiles within range of the spawner (default 20).</summary>
+    /// <summary>
+    /// mobilesNearby([range]): living mobiles within range of the spawner (default 20, at most
+    /// <see cref="MaxRange" />).
+    /// </summary>
     private static ScriptValue MobilesNearby(ScriptFrame frame, ExpressionNode[] args)
     {
-        var range = args.Length > 0 ? (int)args[0].EvaluateNumber(frame) : DefaultNearbyRange;
+        var range = args.Length > 0 ? ClampRange(args[0].EvaluateNumber(frame)) : DefaultNearbyRange;
         var spawner = frame.Spawner;
 
         if (spawner?.Map == null || spawner.Map == Map.Internal)

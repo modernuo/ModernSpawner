@@ -484,7 +484,8 @@ script. Only deleted entities read as nil; a mobile that merely logged out is st
 
 Pure functions work anywhere: the 20 built-ins (`random, gameHour, gameMinute, playersNearby,
 mobilesNearby, min, max, abs, floor, ceiling, round, length, isNight, isDay, hasItem, hasSkill, inRegion,
-lower, upper, randomFrom`) plus `chance`, `minutes`, `seconds`, `randomName` and `carries`.
+lower, upper, randomFrom`) plus `chance`, `minutes`, `seconds`, `randomName` and `carries`. A
+`playersNearby` or `mobilesNearby` range above 64 tiles is clamped to 64, silently, so no script scans a map.
 
 Actions are refused in pure hooks (`when:`, entry condition). Every action is local: it targets this
 spawner, its spawns, the trigger mobile or an object the script already holds.
@@ -495,8 +496,8 @@ spawner, its spawns, the trigger mobile or an object the script already holds.
 | `spawn([subgroup])`, `despawn([subgroup])` | This spawner spawns once or from a subgroup, or removes its spawns; immediate; `spawn()` without a subgroup is a compile error in this spawner's own before/after-spawn |
 | `goto(subgroup)`, `activate()`, `deactivate()` | Sequential-mode subgroup jump; `Running = true/false` |
 | `add`, `equip`, `give(mobile, type [, props])`, `take(mobile, itemType [, name [, amount]])` | Item create and consume; `props` use ModernUO `Name Value` syntax with quoted values split as `CommandSystem.Split` does; the type must be constructible at or below the script level |
-| `freeze(mobile, seconds)`, `delete(obj)` | Timed freeze; delete an item or non-player mobile (a script may not delete its own running spawner) |
-| `msg`, `say`, `broadcast`, `sound`, `effect` | Messages and effects |
+| `freeze(mobile, seconds)`, `delete(obj)` | Timed freeze, at most 3600 seconds (more fails the call); delete an item or non-player mobile (a script may not delete its own running spawner) |
+| `msg`, `say`, `broadcast`, `sound`, `effect` | Messages and effects; a `broadcast` or `sound` range above 64 tiles is clamped to 64 |
 | `setOn(obj, "Prop.Path", value)` | Property write with the same checks as assignment |
 
 Literal type names and `props` strings are validated when the script is saved.

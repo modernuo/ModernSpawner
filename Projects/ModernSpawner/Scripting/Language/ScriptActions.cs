@@ -252,11 +252,16 @@ public static partial class ScriptActions
         return ScriptValue.Nil;
     }
 
-    /// <summary>broadcast(text [, range [, hue]]): a message to every client within range of the spawner.</summary>
+    /// <summary>
+    /// broadcast(text [, range [, hue]]): a message to every client within range of the spawner; the range is
+    /// clamped to <see cref="ScriptFunctions.MaxRange" />.
+    /// </summary>
     private static ScriptValue Broadcast(ScriptFrame frame, ExpressionNode[] args)
     {
         var text = args[0].EvaluateString(frame);
-        var range = args.Length > 1 ? RequireInt("broadcast", "range", args[1].EvaluateNumber(frame), 0) : DefaultBroadcastRange;
+        var range = args.Length > 1
+            ? ScriptFunctions.ClampRange(RequireInt("broadcast", "range", args[1].EvaluateNumber(frame), 0))
+            : DefaultBroadcastRange;
         var hue = args.Length > 2 ? RequireInt("broadcast", "hue", args[2].EvaluateNumber(frame), 0) : DefaultMessageHue;
         var spawner = RequireSpawner("broadcast", frame);
 
@@ -279,12 +284,17 @@ public static partial class ScriptActions
         return ScriptValue.Nil;
     }
 
-    /// <summary>sound(id [, range]): plays a sound at the spawner, to the usual update range or to the given range.</summary>
+    /// <summary>
+    /// sound(id [, range]): plays a sound at the spawner, to the usual update range or to the given range, clamped
+    /// to <see cref="ScriptFunctions.MaxRange" />.
+    /// </summary>
     private static ScriptValue Sound(ScriptFrame frame, ExpressionNode[] args)
     {
         var id = RequireInt("sound", "id", args[0].EvaluateNumber(frame), 0);
         var hasRange = args.Length > 1;
-        var range = hasRange ? RequireInt("sound", "range", args[1].EvaluateNumber(frame), 0) : 0;
+        var range = hasRange
+            ? ScriptFunctions.ClampRange(RequireInt("sound", "range", args[1].EvaluateNumber(frame), 0))
+            : 0;
         var spawner = RequireSpawner("sound", frame);
 
         var map = spawner.Map;

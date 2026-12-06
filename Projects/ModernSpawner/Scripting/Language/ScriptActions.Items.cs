@@ -13,6 +13,9 @@ namespace Server.Engines.ModernSpawner.Scripting.Language;
 /// </summary>
 public static partial class ScriptActions
 {
+    /// <summary>The longest freeze a script may apply, in seconds.</summary>
+    public const int MaxFreezeSeconds = 3600;
+
     /// <summary>
     /// add(container, type [, props]): creates the item, applies props, and puts it in the mobile's backpack or
     /// in the container. Returns the item.
@@ -202,7 +205,7 @@ public static partial class ScriptActions
     /// freeze(mobile, seconds): freezes the mobile and thaws it after the time, through ModernUO's
     /// <see cref="Mobile.Freeze" />, whose <c>Timer.StartTimer</c> token is cancelled when the mobile is deleted,
     /// so the thaw never runs on a deleted mobile. A mobile already frozen, by staff or an earlier freeze, is left
-    /// as it is and keeps its own thaw.
+    /// as it is and keeps its own thaw. More than <see cref="MaxFreezeSeconds" /> fails.
     /// </summary>
     private static ScriptValue Freeze(ScriptFrame frame, ExpressionNode[] args)
     {
@@ -210,9 +213,14 @@ public static partial class ScriptActions
         var seconds = args[1].EvaluateNumber(frame);
 
         var mobile = RequireMobile("freeze", subject);
-        if (!double.IsFinite(seconds) || seconds <= 0 || seconds > TimeSpan.MaxValue.TotalSeconds)
+        if (double.IsNaN(seconds) || seconds <= 0)
         {
             throw Fail("freeze", $"seconds must be more than 0, got {ScriptValue.FormatNumber(seconds)}");
+        }
+
+        if (seconds > MaxFreezeSeconds)
+        {
+            throw Fail("freeze", $"freeze capped at {MaxFreezeSeconds} seconds, got {ScriptValue.FormatNumber(seconds)}");
         }
 
         RequireNotOutranked("freeze", mobile);

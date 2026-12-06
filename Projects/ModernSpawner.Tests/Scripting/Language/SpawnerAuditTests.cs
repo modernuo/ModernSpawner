@@ -218,6 +218,19 @@ public sealed class SpawnerAuditTests : IDisposable
         Assert.Contains(player.Serial.ToString(), line);
     }
 
+    [Theory]
+    [InlineData("broadcast(\"hi\", 1000)", "range 64")]
+    [InlineData("sound(0x1E5, 1000)", "range 64")]
+    [InlineData("broadcast(\"hi\", 30)", "range 30")]
+    public void Broadcast_And_Sound_Range_IsClampedTo64(string source, string expected)
+    {
+        ModernSpawnerAccess.SetForTests(logAllActions: true);
+
+        Run(source, null);
+
+        Assert.Contains(expected, Assert.Single(_lines));
+    }
+
     [Fact]
     public void Msg_OnPlayer_NotLogged_ByDefault()
     {

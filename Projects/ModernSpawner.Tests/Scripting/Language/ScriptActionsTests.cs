@@ -657,6 +657,40 @@ public sealed class ScriptActionsTests : IDisposable
     }
 
     [Fact]
+    public void Freeze_OverTheCap_Fails()
+    {
+        var player = NewPlayer();
+
+        var error = ExecuteFailing("freeze(trigMob, 3601)", player);
+
+        Assert.Contains("freeze capped at 3600 seconds", error.Reason);
+        Assert.False(player.Frozen);
+
+        Execute("freeze(trigMob, 3600)", player);
+        Assert.True(player.Frozen);
+    }
+
+    [Theory]
+    [InlineData("playersNearby")]
+    [InlineData("mobilesNearby")]
+    public void Nearby_Range_IsClampedTo64(string function)
+    {
+        var far = NewPlayer();
+        far.Player = true;
+        far.MoveToWorld(new Point3D(Home.X + 70, Home.Y, Home.Z), Map.Felucca);
+        var near = NewPlayer();
+        near.Player = true;
+        near.MoveToWorld(new Point3D(Home.X + 60, Home.Y, Home.Z), Map.Felucca);
+
+        var script = CompileValid(
+            $"{function}(1000) == 1 and {function}(1000000000000000) == 1 and {function}(64) == 1",
+            ScriptKind.TriggerWhen
+        );
+
+        Assert.True(ScriptRunner.EvaluateCondition(script, _spawner, null, null));
+    }
+
+    [Fact]
     public void Freeze_BadSeconds_Fails()
     {
         var player = NewPlayer();
