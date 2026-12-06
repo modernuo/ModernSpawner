@@ -11,8 +11,16 @@ namespace Server.Engines.ModernSpawner;
 /// </summary>
 public class SpawnerEntryWizardGump : DynamicGump
 {
+    private const int ScriptCount = 3;
+
     private readonly ModernSpawner _spawner;
     private readonly ModernSpawnerEntry _entry;
+
+    // Per script (indexed by EntryScriptHook): text to show instead of the stored source, or null for the stored one.
+    private readonly string[] _pending;
+
+    // The page the client opens on: 1 (basic) or 2 (scripts).
+    private readonly int _firstPage;
 
     // Layout constants
     private const int Width = 480;
@@ -48,13 +56,33 @@ public class SpawnerEntryWizardGump : DynamicGump
     private const int ButtonId_HelpCondition = 15;
     private const int ButtonId_HelpOnDespawn = 16;
 
+    // Help example; compiles as an entry condition.
+    internal const string ConditionExample = "playersNearby(30) < 5";
+
     public override bool Singleton => true;
 
-    public SpawnerEntryWizardGump(ModernSpawner spawner, ModernSpawnerEntry entry) : base(50, 50)
+    public SpawnerEntryWizardGump(ModernSpawner spawner, ModernSpawnerEntry entry) : this(spawner, entry, null, 1)
+    {
+    }
+
+    /// <param name="spawner">The spawner the entry belongs to.</param>
+    /// <param name="entry">The entry to edit.</param>
+    /// <param name="pending">
+    /// Per script, indexed by <see cref="EntryScriptHook" />: text to show in place of the stored source (a refused
+    /// save, or fields typed before a help button), or null for the stored source.
+    /// </param>
+    /// <param name="firstPage">The page to open on: 1 (basic) or 2 (scripts).</param>
+    internal SpawnerEntryWizardGump(ModernSpawner spawner, ModernSpawnerEntry entry, string[] pending, int firstPage)
+        : base(50, 50)
     {
         _spawner = spawner;
         _entry = entry;
+        _pending = pending;
+        _firstPage = firstPage == 2 ? 2 : 1;
     }
+
+    // The client opens on gump page 1, so the page to open on is emitted as page 1 and the other as page 2.
+    private int GumpPage(int page) => page == _firstPage ? 1 : 2;
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
     {
@@ -77,8 +105,23 @@ public class SpawnerEntryWizardGump : DynamicGump
         builder.AddButton(Width - 80, Height - 35, 0xFB1, 0xFB3, ButtonId_Cancel);
         builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
 
-        // Page 1: what spawns and where. The client returns both pages' fields together.
-        builder.AddPage(1);
+        // The client returns both pages' fields together.
+        if (_firstPage == 1)
+        {
+            AddBasicPage(ref builder);
+            AddScriptsPage(ref builder);
+        }
+        else
+        {
+            AddScriptsPage(ref builder);
+            AddBasicPage(ref builder);
+        }
+    }
+
+    /// <summary>Page 1: what spawns and where.</summary>
+    private void AddBasicPage(ref DynamicGumpBuilder builder)
+    {
+        builder.AddPage(GumpPage(1));
         var y = 40;
 
         // --- Basic Info Section ---
@@ -174,11 +217,14 @@ public class SpawnerEntryWizardGump : DynamicGump
         builder.AddTextEntry(364, y - 1, 93, 20, 0, TextId_SpawnGroup, _entry.SpawnGroup ?? "");
 
         builder.AddLabel(170, Height - 32, 0x384, "Scripts");
-        builder.AddButton(225, Height - 34, 0x15E1, 0x15E5, 0, GumpButtonType.Page, 2);
+        builder.AddButton(225, Height - 34, 0x15E1, 0x15E5, 0, GumpButtonType.Page, GumpPage(2));
+    }
 
-        // Page 2: the entry's scripts.
-        builder.AddPage(2);
-        y = 40;
+    /// <summary>Page 2: the entry's scripts.</summary>
+    private void AddScriptsPage(ref DynamicGumpBuilder builder)
+    {
+        builder.AddPage(GumpPage(2));
+        var y = 40;
         builder.AddHtml(20, y, 200, 20, "Scripts", "#00BFFF");
         builder.AddButton(Width - 180, y - 2, 0xFA5, 0xFA7, ButtonId_ConditionBuilder);
         builder.AddLabel(Width - 145, y, 0x55, "Condition Builder...");
@@ -188,7 +234,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         y = AddScript(ref builder, y, "OnSpawn (runs on each spawned entity):", ButtonId_HelpOnSpawn, OnSpawnFirstTextId, EntryScriptHook.Spawn);
         AddScript(ref builder, y, "OnDespawn (runs when a spawned creature dies):", ButtonId_HelpOnDespawn, OnDespawnFirstTextId, EntryScriptHook.Death);
 
-        builder.AddButton(170, Height - 34, 0x15E3, 0x15E7, 0, GumpButtonType.Page, 1);
+        builder.AddButton(170, Height - 34, 0x15E3, 0x15E7, 0, GumpButtonType.Page, GumpPage(1));
         builder.AddLabel(190, Height - 32, 0x384, "Basic");
     }
 
@@ -201,7 +247,8 @@ public class SpawnerEntryWizardGump : DynamicGump
         y += 20;
 
         y = ScriptGumpSave.AddScriptField(
-            ref builder, 20, y, Width - 40, firstTextId, _entry.GetScriptSource(hook), ModernSpawnerEntry.KindOf(hook)
+            ref builder, 20, y, Width - 40, firstTextId, _pending?[(int)hook] ?? _entry.GetScriptSource(hook),
+            ModernSpawnerEntry.KindOf(hook)
         );
         return y + 6;
     }
@@ -219,6 +266,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         }
 
         var from = state.Mobile;
+        var page = 1;
 
         switch (info.ButtonID)
         {
@@ -227,16 +275,19 @@ public class SpawnerEntryWizardGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                if (!SaveEntry(info, from))
                 {
-                    // Refused: the error is reported; stay here so the editor can fix the field.
-                    from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry));
+                    var refused = new string[ScriptCount];
+                    if (!SaveEntry(info, from, refused, null))
+                    {
+                        // Refused: the error is reported; show the typed text again, on the Scripts page.
+                        from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry, refused, 2));
+                        return;
+                    }
+
+                    from.SendMessage("Entry saved.");
+                    from.SendGump(new ModernSpawnerGump(_spawner, _entry));
                     return;
                 }
-
-                from.SendMessage("Entry saved.");
-                from.SendGump(new ModernSpawnerGump(_spawner, _entry));
-                return;
 
             case ButtonId_Delete:
                 _spawner.RemoveEntry(_entry);
@@ -268,14 +319,19 @@ public class SpawnerEntryWizardGump : DynamicGump
 
             case ButtonId_HelpOnSpawn:
                 from.SendMessage("OnSpawn: Script executed when this entity spawns. Use 'target' to reference the spawned entity.");
+                page = 2;
                 break;
 
             case ButtonId_HelpCondition:
-                from.SendMessage("Condition: An expression checked before each spawn of this entry; it spawns only while true. Example: spawner.Count < 3");
+                from.SendMessage(
+                    $"Condition: An expression checked before each spawn of this entry; it spawns only while true. Example: {ConditionExample}"
+                );
+                page = 2;
                 break;
 
             case ButtonId_HelpOnDespawn:
                 from.SendMessage("OnDespawn: Script executed when a spawned creature dies. Use 'target' to reference the creature.");
+                page = 2;
                 break;
 
             case ButtonId_HelpPosRule:
@@ -283,11 +339,28 @@ public class SpawnerEntryWizardGump : DynamicGump
                 break;
         }
 
-        from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry));
+        // Keep the typed scripts, unsaved, and stay on the page the button was on.
+        from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry, ReadScripts(info), page));
+    }
+
+    /// <summary>Each script field as it came back, indexed by <see cref="EntryScriptHook" />; null where it did not.</summary>
+    private static string[] ReadScripts(in RelayInfo info)
+    {
+        var scripts = new string[ScriptCount];
+        scripts[(int)EntryScriptHook.Condition] = ScriptGumpSave.ReadField(info, ConditionFirstTextId);
+        scripts[(int)EntryScriptHook.Spawn] = ScriptGumpSave.ReadField(info, OnSpawnFirstTextId);
+        scripts[(int)EntryScriptHook.Death] = ScriptGumpSave.ReadField(info, OnDespawnFirstTextId);
+        return scripts;
     }
 
     /// <summary>Saves the fields; false when a script was refused (its error was reported).</summary>
-    internal bool SaveEntry(RelayInfo info, Mobile from, Action<string> report = null)
+    internal bool SaveEntry(RelayInfo info, Mobile from, Action<string> report = null) => SaveEntry(info, from, null, report);
+
+    /// <param name="info">The response.</param>
+    /// <param name="from">The editor.</param>
+    /// <param name="refused">When given, receives the text of each refused script, indexed by <see cref="EntryScriptHook" />.</param>
+    /// <param name="report">Receives the errors instead of <paramref name="from" /> when set.</param>
+    private bool SaveEntry(RelayInfo info, Mobile from, string[] refused, Action<string> report)
     {
         var saved = true;
 
@@ -329,15 +402,9 @@ public class SpawnerEntryWizardGump : DynamicGump
         }
 
         // Scripts: saved through the checked setter; a refused one keeps the old source and is reported.
-        saved &= ScriptGumpSave.SaveEntry(
-            _entry, EntryScriptHook.Condition, "Condition", ScriptGumpSave.ReadField(info, ConditionFirstTextId), from, report
-        );
-        saved &= ScriptGumpSave.SaveEntry(
-            _entry, EntryScriptHook.Spawn, "OnSpawn", ScriptGumpSave.ReadField(info, OnSpawnFirstTextId), from, report
-        );
-        saved &= ScriptGumpSave.SaveEntry(
-            _entry, EntryScriptHook.Death, "OnDespawn", ScriptGumpSave.ReadField(info, OnDespawnFirstTextId), from, report
-        );
+        saved &= SaveScript(info, from, EntryScriptHook.Condition, "Condition", ConditionFirstTextId, refused, report);
+        saved &= SaveScript(info, from, EntryScriptHook.Spawn, "OnSpawn", OnSpawnFirstTextId, refused, report);
+        saved &= SaveScript(info, from, EntryScriptHook.Death, "OnDespawn", OnDespawnFirstTextId, refused, report);
 
         // Positioning Rule
         var posRuleEntry = info.GetTextEntry(TextId_PositioningRule);
@@ -386,5 +453,24 @@ public class SpawnerEntryWizardGump : DynamicGump
         }
 
         return saved;
+    }
+
+    private bool SaveScript(
+        RelayInfo info, Mobile from, EntryScriptHook hook, string hookName, int firstTextId, string[] refused,
+        Action<string> report
+    )
+    {
+        var text = ScriptGumpSave.ReadField(info, firstTextId);
+        if (ScriptGumpSave.SaveEntry(_entry, hook, hookName, text, from, report))
+        {
+            return true;
+        }
+
+        if (refused != null)
+        {
+            refused[(int)hook] = text;
+        }
+
+        return false;
     }
 }

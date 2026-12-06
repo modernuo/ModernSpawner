@@ -46,7 +46,7 @@ public class SpawnerSettingsGump : DynamicGump
     public override bool Singleton => true;
 
     private readonly bool _openOnBehavior;
-    private bool _canImportExport = true;
+    private bool _canImportExport;
 
     /// <param name="spawner">The spawner to edit.</param>
     /// <param name="openOnBehavior">Open on the Behavior tab, so a toggle there re-opens where it was pressed.</param>
@@ -54,6 +54,16 @@ public class SpawnerSettingsGump : DynamicGump
     {
         _spawner = spawner;
         _openOnBehavior = openOnBehavior;
+    }
+
+    /// <summary>
+    /// Whether the export button shows. Sending the gump sets it from the viewer's access; a gump built without a
+    /// viewer (a layout check) hides it unless this opts in.
+    /// </summary>
+    internal bool ShowImportExport
+    {
+        get => _canImportExport;
+        init => _canImportExport = value;
     }
 
     public override void SendTo(NetState ns)

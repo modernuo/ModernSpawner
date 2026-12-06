@@ -134,21 +134,27 @@ internal static class ScriptGumpSave
 
     /// <summary>
     /// Reads a script field back: its lines joined with <c>\n</c>, each without trailing whitespace, and without
-    /// trailing empty lines. Empty when every line is blank; null when none of its lines came back.
+    /// trailing empty lines. Empty when every line is blank; null, so the stored source is left alone, unless all
+    /// <see cref="FieldLines" /> lines came back.
     /// </summary>
     public static string ReadField(in RelayInfo info, int firstTextId)
     {
-        var any = false;
+        for (var i = 0; i < FieldLines; i++)
+        {
+            if (info.GetTextEntry(firstTextId + i) == null)
+            {
+                return null;
+            }
+        }
+
         var end = 0;
         var sb = ValueStringBuilder.Create();
         for (var i = 0; i < FieldLines; i++)
         {
-            var line = info.GetTextEntry(firstTextId + i);
-            any |= line != null;
-            AppendLine(ref sb, line, i == 0, ref end);
+            AppendLine(ref sb, info.GetTextEntry(firstTextId + i), i == 0, ref end);
         }
 
-        var text = any ? sb.RawChars[..end].ToString() : null;
+        var text = sb.RawChars[..end].ToString();
         sb.Dispose();
         return text;
     }

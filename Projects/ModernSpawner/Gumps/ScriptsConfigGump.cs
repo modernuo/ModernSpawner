@@ -10,7 +10,15 @@ namespace Server.Engines.ModernSpawner;
 /// </summary>
 public class ScriptsConfigGump : DynamicGump
 {
+    private const int HookCount = 4;
+
     private readonly ModernSpawner _spawner;
+
+    // Per hook (indexed by SpawnerScriptHook): text to show instead of the stored source, or null for the stored one.
+    private readonly string[] _pending;
+
+    // The page of hooks the client opens on: 1 (OnActivate, OnDeactivate) or 2 (OnBeforeSpawn, OnAfterSpawn).
+    private readonly int _firstPage;
 
     // Layout constants
     private const int Width = 500;
@@ -30,15 +38,39 @@ public class ScriptsConfigGump : DynamicGump
     private const int ButtonId_HelpAfterSpawn = 13;
     private const int ButtonId_ConditionBuilder = 20;
 
+    // Help examples; each compiles as its hook's script.
+    internal const string ActivateExample = "broadcast(\"The dungeon awakens!\", 30)";
+    internal const string DeactivateExample = "broadcast(\"The dungeon grows quiet.\", 30)";
+    internal const string BeforeSpawnExample = "if playersNearby(20) < 1 then cancel() end";
+    internal const string AfterSpawnExample = "sound(0x1F5)";
+
     public override bool Singleton => true;
 
-    public ScriptsConfigGump(ModernSpawner spawner) : base(50, 50)
+    public ScriptsConfigGump(ModernSpawner spawner) : this(spawner, null, 1)
+    {
+    }
+
+    /// <param name="spawner">The spawner to edit.</param>
+    /// <param name="pending">
+    /// Per hook, indexed by <see cref="SpawnerScriptHook" />: text to show in place of the stored source (a refused
+    /// save, or fields typed before a help button), or null for the stored source.
+    /// </param>
+    /// <param name="firstPage">The page of hooks to open on: 1 or 2.</param>
+    internal ScriptsConfigGump(ModernSpawner spawner, string[] pending, int firstPage) : base(50, 50)
     {
         _spawner = spawner;
+        _pending = pending;
+        _firstPage = firstPage == 2 ? 2 : 1;
     }
 
     /// <summary>The text id of the first line of a hook's field; its six lines follow it.</summary>
     internal static int FirstTextId(SpawnerScriptHook hook) => (int)hook * ScriptGumpSave.FieldLines;
+
+    /// <summary>The page of hooks a hook's field is on: 1 or 2.</summary>
+    internal static int PageOf(SpawnerScriptHook hook) => hook <= SpawnerScriptHook.Deactivate ? 1 : 2;
+
+    // The client opens on gump page 1, so the page to open on is emitted as page 1 and the other as page 2.
+    private int GumpPage(int page) => page == _firstPage ? 1 : 2;
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
     {
@@ -71,29 +103,39 @@ public class ScriptsConfigGump : DynamicGump
         builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
 
         // Two hooks per page; the client returns every page's fields together.
-        builder.AddPage(1);
-        var y = AddHookField(
-            ref builder, 125, "OnActivate Script", "When the spawner becomes active", ButtonId_HelpActivate,
-            SpawnerScriptHook.Activate
-        );
-        AddHookField(
-            ref builder, y, "OnDeactivate Script", "When the spawner becomes inactive", ButtonId_HelpDeactivate,
-            SpawnerScriptHook.Deactivate
-        );
-        builder.AddLabel(200, Height - 32, 0x384, "Page 1 of 2");
-        builder.AddButton(280, Height - 34, 0x15E1, 0x15E5, 0, GumpButtonType.Page, 2);
+        AddHookPage(ref builder, _firstPage);
+        AddHookPage(ref builder, 3 - _firstPage);
+    }
 
-        builder.AddPage(2);
-        y = AddHookField(
-            ref builder, 125, "OnBeforeSpawn Script", "Before each spawn attempt; can cancel it", ButtonId_HelpBeforeSpawn,
-            SpawnerScriptHook.BeforeSpawn
-        );
-        AddHookField(
-            ref builder, y, "OnAfterSpawn Script", "After each successful spawn", ButtonId_HelpAfterSpawn,
-            SpawnerScriptHook.AfterSpawn
-        );
-        builder.AddButton(180, Height - 34, 0x15E3, 0x15E7, 0, GumpButtonType.Page, 1);
-        builder.AddLabel(200, Height - 32, 0x384, "Page 2 of 2");
+    private void AddHookPage(ref DynamicGumpBuilder builder, int page)
+    {
+        builder.AddPage(GumpPage(page));
+        if (page == 1)
+        {
+            var y = AddHookField(
+                ref builder, 125, "OnActivate Script", "When the spawner becomes active", ButtonId_HelpActivate,
+                SpawnerScriptHook.Activate
+            );
+            AddHookField(
+                ref builder, y, "OnDeactivate Script", "When the spawner becomes inactive", ButtonId_HelpDeactivate,
+                SpawnerScriptHook.Deactivate
+            );
+            builder.AddLabel(200, Height - 32, 0x384, "Page 1 of 2");
+            builder.AddButton(280, Height - 34, 0x15E1, 0x15E5, 0, GumpButtonType.Page, GumpPage(2));
+        }
+        else
+        {
+            var y = AddHookField(
+                ref builder, 125, "OnBeforeSpawn Script", "Before each spawn attempt; can cancel it", ButtonId_HelpBeforeSpawn,
+                SpawnerScriptHook.BeforeSpawn
+            );
+            AddHookField(
+                ref builder, y, "OnAfterSpawn Script", "After each successful spawn", ButtonId_HelpAfterSpawn,
+                SpawnerScriptHook.AfterSpawn
+            );
+            builder.AddButton(180, Height - 34, 0x15E3, 0x15E7, 0, GumpButtonType.Page, GumpPage(1));
+            builder.AddLabel(200, Height - 32, 0x384, "Page 2 of 2");
+        }
     }
 
     /// <summary>Adds one hook's heading, help button and six-line field. Returns the y for the next hook.</summary>
@@ -108,8 +150,8 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
 
         y = ScriptGumpSave.AddScriptField(
-            ref builder, FieldX, y, FieldWidth, FirstTextId(hook), _spawner.GetScriptSource(hook),
-            ModernSpawner.KindOf(hook)
+            ref builder, FieldX, y, FieldWidth, FirstTextId(hook),
+            _pending?[(int)hook] ?? _spawner.GetScriptSource(hook), ModernSpawner.KindOf(hook)
         );
         return y + 10;
     }
@@ -127,6 +169,7 @@ public class ScriptsConfigGump : DynamicGump
         }
 
         var from = state.Mobile;
+        int page;
 
         switch (info.ButtonID)
         {
@@ -134,16 +177,19 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                if (!SaveScripts(from, info))
                 {
-                    // Refused: the errors are reported; stay here so the editor can fix the field.
-                    from.SendGump(new ScriptsConfigGump(_spawner));
+                    var refused = new string[HookCount];
+                    if (!SaveScripts(from, info, refused, null))
+                    {
+                        // Refused: the errors are reported; show the typed text again, on the first refused field's page.
+                        from.SendGump(new ScriptsConfigGump(_spawner, refused, FirstRefusedPage(refused)));
+                        return;
+                    }
+
+                    from.SendMessage("Script configuration saved.");
+                    from.SendGump(new SpawnerSettingsGump(_spawner));
                     return;
                 }
-
-                from.SendMessage("Script configuration saved.");
-                from.SendGump(new SpawnerSettingsGump(_spawner));
-                return;
 
             case ButtonId_Back:
                 from.SendGump(new SpawnerSettingsGump(_spawner));
@@ -155,40 +201,93 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_HelpActivate:
-                from.SendMessage("OnActivate: Runs when the spawner starts. Example: broadcast(\"The dungeon awakens!\", 30)");
+                from.SendMessage($"OnActivate: Runs when the spawner starts. Example: {ActivateExample}");
+                page = 1;
                 break;
 
             case ButtonId_HelpDeactivate:
-                from.SendMessage("OnDeactivate: Runs when the spawner stops. Example: broadcast(\"The dungeon grows quiet.\", 30)");
+                from.SendMessage($"OnDeactivate: Runs when the spawner stops. Example: {DeactivateExample}");
+                page = 1;
                 break;
 
             case ButtonId_HelpBeforeSpawn:
-                from.SendMessage("OnBeforeSpawn: Runs before spawning. Use cancel() to prevent spawn. Example: if playersNearby(20) < 1 then cancel()");
+                from.SendMessage($"OnBeforeSpawn: Runs before spawning. Use cancel() to prevent spawn. Example: {BeforeSpawnExample}");
+                page = 2;
                 break;
 
             case ButtonId_HelpAfterSpawn:
-                from.SendMessage("OnAfterSpawn: Runs after a successful spawn. Example: sound(0x1F5)");
+                from.SendMessage($"OnAfterSpawn: Runs after a successful spawn. Example: {AfterSpawnExample}");
+                page = 2;
+                break;
+
+            default:
+                page = _firstPage;
                 break;
         }
 
-        from.SendGump(new ScriptsConfigGump(_spawner));
+        // Keep what was typed, unsaved, and stay on the page the button was on.
+        from.SendGump(new ScriptsConfigGump(_spawner, ReadFields(info), page));
+    }
+
+    /// <summary>Each hook's field as it came back, indexed by <see cref="SpawnerScriptHook" />; null where it did not.</summary>
+    private static string[] ReadFields(in RelayInfo info)
+    {
+        var fields = new string[HookCount];
+        for (var hook = 0; hook < HookCount; hook++)
+        {
+            fields[hook] = ScriptGumpSave.ReadField(info, FirstTextId((SpawnerScriptHook)hook));
+        }
+
+        return fields;
+    }
+
+    private static int FirstRefusedPage(string[] refused)
+    {
+        for (var hook = 0; hook < HookCount; hook++)
+        {
+            if (refused[hook] != null)
+            {
+                return PageOf((SpawnerScriptHook)hook);
+            }
+        }
+
+        return 1;
     }
 
     /// <summary>Saves each changed field; reports the first error of each refused hook. True when nothing was refused.</summary>
-    internal bool SaveScripts(Mobile from, in RelayInfo info, Action<string> report = null)
+    internal bool SaveScripts(Mobile from, in RelayInfo info, Action<string> report = null) =>
+        SaveScripts(from, info, null, report);
+
+    /// <param name="from">The editor.</param>
+    /// <param name="info">The response.</param>
+    /// <param name="refused">When given, receives the text of each refused hook, indexed by <see cref="SpawnerScriptHook" />.</param>
+    /// <param name="report">Receives the errors instead of <paramref name="from" /> when set.</param>
+    private bool SaveScripts(Mobile from, in RelayInfo info, string[] refused, Action<string> report)
     {
-        var saved = ScriptGumpSave.SaveSpawner(
-            _spawner, SpawnerScriptHook.Activate, "OnActivate", ScriptGumpSave.ReadField(info, FirstTextId(SpawnerScriptHook.Activate)), from, report
-        );
-        saved &= ScriptGumpSave.SaveSpawner(
-            _spawner, SpawnerScriptHook.Deactivate, "OnDeactivate", ScriptGumpSave.ReadField(info, FirstTextId(SpawnerScriptHook.Deactivate)), from, report
-        );
-        saved &= ScriptGumpSave.SaveSpawner(
-            _spawner, SpawnerScriptHook.BeforeSpawn, "OnBeforeSpawn", ScriptGumpSave.ReadField(info, FirstTextId(SpawnerScriptHook.BeforeSpawn)), from, report
-        );
-        saved &= ScriptGumpSave.SaveSpawner(
-            _spawner, SpawnerScriptHook.AfterSpawn, "OnAfterSpawn", ScriptGumpSave.ReadField(info, FirstTextId(SpawnerScriptHook.AfterSpawn)), from, report
-        );
+        var saved = true;
+        for (var i = 0; i < HookCount; i++)
+        {
+            var hook = (SpawnerScriptHook)i;
+            var text = ScriptGumpSave.ReadField(info, FirstTextId(hook));
+            if (!ScriptGumpSave.SaveSpawner(_spawner, hook, HookName(hook), text, from, report))
+            {
+                saved = false;
+                if (refused != null)
+                {
+                    refused[i] = text;
+                }
+            }
+        }
+
         return saved;
     }
+
+    private static string HookName(SpawnerScriptHook hook) =>
+        hook switch
+        {
+            SpawnerScriptHook.Activate    => "OnActivate",
+            SpawnerScriptHook.Deactivate  => "OnDeactivate",
+            SpawnerScriptHook.BeforeSpawn => "OnBeforeSpawn",
+            _                             => "OnAfterSpawn"
+        };
 }

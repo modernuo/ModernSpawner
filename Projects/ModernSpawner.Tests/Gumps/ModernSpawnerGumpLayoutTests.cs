@@ -78,6 +78,25 @@ public class ModernSpawnerGumpLayoutTests
     }
 
     [Fact]
+    public void SettingsGump_WithoutViewer_HidesExportButton()
+    {
+        var spawner = GumpPreviewScenarios.CreateMinimal(Location, Map.Felucca);
+        try
+        {
+            // Built without a viewer, the gump fails closed: the export button needs an explicit opt-in.
+            var hidden = GumpLayout.Compile(new SpawnerSettingsGump(spawner));
+            Assert.DoesNotContain(hidden.Elements, e => e.Text == "Export to File...");
+
+            var shown = GumpLayout.Compile(new SpawnerSettingsGump(spawner) { ShowImportExport = true });
+            Assert.Contains(shown.Elements, e => e.Text == "Export to File...");
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
     public void TriggerGump_DescribesEveryTriggerType()
     {
         var spawner = GumpPreviewScenarios.CreateFull(Location, Map.Felucca);
@@ -159,9 +178,12 @@ public class ModernSpawnerGumpLayoutTests
 
             var messages = new List<string>();
             var saved = true;
-            // First lines: 0 Activate (bad), 6 Deactivate (good), 12 BeforeSpawn (unchanged empty), 18 AfterSpawn (bad).
+            // Fields: 0 Activate (bad), 6 Deactivate (good), 12 BeforeSpawn (unchanged empty), 18 AfterSpawn (bad).
             WithRelay(
-                [(0, BadScript), (6, GoodScript), (12, ""), (18, "if")],
+                [
+                    ..ScriptGumpRefusalTests.Field(0, BadScript), ..ScriptGumpRefusalTests.Field(6, GoodScript),
+                    ..ScriptGumpRefusalTests.Field(12), ..ScriptGumpRefusalTests.Field(18, "if")
+                ],
                 info => saved = new ScriptsConfigGump(spawner).SaveScripts(gm, info, messages.Add)
             );
 
@@ -193,7 +215,7 @@ public class ModernSpawnerGumpLayoutTests
             var messages = new List<string>();
             var saved = false;
             WithRelay(
-                [(0, GoodScript)],
+                ScriptGumpRefusalTests.Field(0, GoodScript),
                 info => saved = new ScriptsConfigGump(spawner).SaveScripts(gm, info, messages.Add)
             );
 
@@ -222,7 +244,10 @@ public class ModernSpawnerGumpLayoutTests
             Assert.True(spawner.TrySetScript(SpawnerScriptHook.Activate, GoodScript, gm, out _));
             lines.Clear();
 
-            WithRelay([(0, $"  {GoodScript}  ")], info => new ScriptsConfigGump(spawner).SaveScripts(gm, info));
+            WithRelay(
+                ScriptGumpRefusalTests.Field(0, $"  {GoodScript}  "),
+                info => new ScriptsConfigGump(spawner).SaveScripts(gm, info)
+            );
 
             Assert.Empty(lines);
         }
@@ -297,7 +322,7 @@ public class ModernSpawnerGumpLayoutTests
             lines.Clear();
 
             // The client sends back exactly what the field was rendered with.
-            WithRelay([(0, imported)], info => new ScriptsConfigGump(spawner).SaveScripts(gm, info));
+            WithRelay(ScriptGumpRefusalTests.Field(0, imported), info => new ScriptsConfigGump(spawner).SaveScripts(gm, info));
 
             Assert.Empty(lines);
             Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
@@ -331,7 +356,7 @@ public class ModernSpawnerGumpLayoutTests
             // The grid's one-line field cannot hold it and points at the wizard; the wizard's six-line fields can.
             var main = GumpLayout.Compile(new ModernSpawnerGump(spawner, entry));
             var wizard = GumpLayout.Compile(new SpawnerEntryWizardGump(spawner, entry));
-            Assert.Contains(main.Strings, s => s.Contains("multi-line: edit in the entry wizard"));
+            Assert.Contains(main.Strings, s => s.Contains("too long for this row: see the entry wizard"));
             Assert.DoesNotContain(wizard.Strings, s => s.Contains("edit via import"));
             Assert.Contains(
                 wizard.Elements,
@@ -438,11 +463,11 @@ public class ModernSpawnerGumpLayoutTests
 
             var messages = new List<string>();
             var saved = true;
-            // The first line of the wizard's OnSpawn and OnDespawn fields.
+            // The wizard's OnSpawn and OnDespawn fields.
             WithRelay(
                 [
-                    (SpawnerEntryWizardGump.OnSpawnFirstTextId, "target.Name = \"new\""),
-                    (SpawnerEntryWizardGump.OnDespawnFirstTextId, "target.Name = ")
+                    ..ScriptGumpRefusalTests.Field(SpawnerEntryWizardGump.OnSpawnFirstTextId, "target.Name = \"new\""),
+                    ..ScriptGumpRefusalTests.Field(SpawnerEntryWizardGump.OnDespawnFirstTextId, "target.Name = ")
                 ],
                 info => saved = new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm, messages.Add)
             );

@@ -144,7 +144,7 @@ public class ModernSpawnerGump : DynamicGump
                 }
                 else
                 {
-                    builder.AddHtml(64, y + 46 + offset, 363, 20, "multi-line: edit in the entry wizard", "#A0A0A0");
+                    builder.AddHtml(64, y + 46 + offset, 363, 20, "too long for this row: see the entry wizard", "#A0A0A0");
                 }
 
                 // Row 4: Positioning Rule & Spawn Group + Wizard button
