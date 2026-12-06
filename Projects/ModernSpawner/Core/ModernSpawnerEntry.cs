@@ -11,7 +11,7 @@ namespace Server.Engines.ModernSpawner;
 /// The six stock fields (name, probability, max count, properties, parameters, spawned) and the
 /// <c>Disabled</c> flag come from <see cref="SpawnerEntry"/>.
 /// </summary>
-[SerializationGenerator(1)]
+[SerializationGenerator(0)]
 public partial class ModernSpawnerEntry : SpawnerEntry
 {
     // The generator resolves dirty tracking on the declared type only (SerializationGenerator #58).
@@ -86,27 +86,6 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     private DateTime _nextEligible;
 
     private bool ShouldSerializeNextEligible() => _nextEligible != default;
-
-    /// <summary>
-    /// v0 -> v1. Every v0 field is carried over unchanged; <see cref="NextEligible"/> is new and starts
-    /// at its default, so a migrated entry is immediately selectable.
-    /// </summary>
-    /// <param name="content">The v0 payload.</param>
-    private void MigrateFrom(V0Content content)
-    {
-        _onSpawnScript = content.OnSpawnScript;
-        _onDespawnScript = content.OnDespawnScript;
-        _minDelay = content.MinDelay;
-        _maxDelay = content.MaxDelay;
-        _positioningRule = content.PositioningRule;
-        _spawnGroup = content.SpawnGroup;
-        _requireLOS = content.RequireLOS;
-        _spawnAreaOffset = content.SpawnAreaOffset;
-        _spawnRange = content.SpawnRange;
-        _lootTemplate = content.LootTemplate;
-        _subgroup = content.Subgroup;
-        _nextEligible = default;
-    }
 
     public ModernSpawnerEntry(BaseSpawner parent) : base(parent)
     {

@@ -16,7 +16,7 @@ namespace Server.Engines.ModernSpawner;
 /// Owns a list of <see cref="ModernSpawnerEntry"/> through ModernUO's entry-ownership contract, so
 /// every base spawn path (Spawn, Defrag, Remove, RemoveAllEntries) runs over the modern entries.
 /// </summary>
-[SerializationGenerator(2)]
+[SerializationGenerator(0)]
 public partial class ModernSpawner : Spawner
 {
     // Owned here so the base contract runs over ModernSpawnerEntry; null until the first entry.
@@ -1360,7 +1360,7 @@ public partial class ModernSpawner : Spawner
         RebuildSpawned();
 
         // L1: binding runtime state to the definitions it belongs to is safe while the world is still
-        // reading, and it keeps a migrated save's state list in step with its definitions. Registering
+        // reading, and it keeps a loaded save's state list in step with its definitions. Registering
         // is not: a gate has to hydrate against a world that has finished loading, so it waits for
         // the deferred pass below.
         SyncTriggerStates();
