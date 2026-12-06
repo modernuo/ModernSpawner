@@ -1,7 +1,7 @@
 # ModernSpawner — Product Specification
 
-Status: draft v1, 2026-09-08. Rebuilt from a code audit (`docs/feature-audit.md`, uncommitted) after the
-original specs were lost. Sections marked **Decision** need a maintainer ruling; each carries the
+Status: draft v1, 2026-09-08. Rebuilt from a code audit after the original specs were lost; the §5 Status
+columns now track the code on `main`. Sections marked **Decision** need a maintainer ruling; each carries the
 recommended default the rest of this document assumes.
 
 ## 1. What it is
@@ -195,7 +195,7 @@ one is waiting on are listed in `modernuo-prerequisites.md`.)
 
 ## 9. Release criteria (v1)
 
-1. P0 and P1 items in `docs/feature-audit.md` §3 resolved.
+1. Every §5 row's Status is **Done**, or **Done as scoped** where its Target states the narrower v1 scope.
 2. A stock-shard smoke script: place, add entries, spawn, kill, respawn, stop, start, export, import, restart server, repeat.
 3. An XmlSpawner sample save (≥ 200 spawners) migrates with a report and runs.
 4. Every prerequisite PR merged into ModernUO main; submodule on main.
