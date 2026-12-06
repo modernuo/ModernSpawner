@@ -1,7 +1,7 @@
 # ModernSpawner
 
 Advanced spawner engine for [ModernUO](https://github.com/modernuo/ModernUO), built to replace XmlSpawner.
-.NET 10, single-threaded game loop, same rules and conventions as ModernUO.
+.NET 11, single-threaded game loop, same rules and conventions as ModernUO.
 
 **This repository requires ModernUO.** It is consumed as the `ModernUO/` git submodule, and the build,
 style rules, dev-docs, and Claude skills all come from there. Run `git submodule update --init` after
@@ -26,7 +26,7 @@ pull requests; until a PR merges, the submodule may be pinned to that PR's head 
 
 ```sh
 dotnet build ModernSpawner.slnx            # builds ModernUO Server/UOContent from the submodule too
-dotnet test Projects/ModernSpawner.Tests   # 587 tests; the lifecycle collection boots a ModernUO test server
+dotnet test Projects/ModernSpawner.Tests   # 599 tests; the lifecycle collection boots a ModernUO test server
 dotnet build -c Analyze                    # analyzers + Rules.ruleset
 ```
 

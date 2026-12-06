@@ -2,7 +2,7 @@
 
 Advanced spawner engine for [ModernUO](https://github.com/modernuo/ModernUO), built to replace XmlSpawner.
 
-**Status: pre-release, under active rebuild.** The code compiles and 419 unit tests pass, but the runtime
+**Status: pre-release, under active rebuild.** The code compiles and 599 unit tests pass, but the runtime
 spawn path has known structural defects and the staff gumps are broken. Do not deploy on a live shard yet.
 See `dev-docs/product-spec.md` for the target and `docs/feature-audit.md` (local, uncommitted) for the
 current state.
@@ -20,7 +20,7 @@ current state.
 
 ## Requirements
 
-- .NET 10 SDK (see `global.json`)
+- .NET 11 SDK (see `global.json`)
 - ModernUO, consumed as the `ModernUO/` git submodule tracking ModernUO `main`. Engine changes
   ModernSpawner needs are upstreamed as ModernUO pull requests; while one is open the submodule may be
   pinned to its head commit. They are listed in `dev-docs/modernuo-prerequisites.md`.

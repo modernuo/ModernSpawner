@@ -48,10 +48,12 @@ public class TimeWindowRecurrencePattern : IRecurrencePattern
         AllowedMonths = allowedMonths == AllowedMonths.None ? AllowedMonths.All : allowedMonths;
     }
 
-    public DateTime GetNextOccurrence(DateTime afterUtc, TimeOnly time, TimeZoneInfo timeZone)
+    public DateTime GetNextOccurrence(DateTime afterUtc, DateTime startUtc, TimeOnly time, TimeZoneInfo timeZone)
     {
-        // Delegate to base pattern but respect our day/month filters
-        var local = TimeZoneInfo.ConvertTimeFromUtc(afterUtc, timeZone);
+        // No cadence of its own: the series start is only a lower bound. A run strictly after the
+        // instant one tick before the start is a run at or after the start.
+        var floorUtc = startUtc > afterUtc ? startUtc.AddTicks(-1) : afterUtc;
+        var local = TimeZoneInfo.ConvertTimeFromUtc(floorUtc, timeZone);
 
         // Search up to 400 days ahead (covers leap years + buffer)
         for (var dayOffset = 0; dayOffset < 400; dayOffset++)

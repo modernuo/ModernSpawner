@@ -287,7 +287,7 @@ public static class SpawnerFileManager
                 default:
                     {
                         var content = File.ReadAllText(filePath).TrimStart();
-                        if (content.StartsWith("["))
+                        if (content.StartsWith('[', StringComparison.Ordinal))
                         {
                             var exports = SpawnerJsonImporter.FromArrayFile(filePath);
                             fileInfo.SpawnerName = $"{exports.Count} spawners";

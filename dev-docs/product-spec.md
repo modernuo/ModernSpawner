@@ -177,7 +177,7 @@ one is waiting on are listed in `modernuo-prerequisites.md`.)
 ## 7. Compatibility
 
 - Requires ModernUO `main` plus any open PRs listed in `modernuo-prerequisites.md` (the submodule is pinned to a PR head while one is open).
-- .NET 10, C# 14, same analyzers and rules as ModernUO.
+- .NET 11, C# 15, same analyzers and rules as ModernUO.
 - Era-agnostic: nothing in ModernSpawner checks `Core.AOS` etc.; loot behaviour differs by era only through `BaseCreature`.
 - World saves: serialization versions start at 0 with `MigrateFrom` on every bump. Saves produced by the pre-rebuild code (`XmlSpawner-for-Modernuo`) are **not** supported; there are no known deployments.
 

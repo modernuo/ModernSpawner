@@ -21,9 +21,28 @@ public class TimeWindowRecurrencePatternTests
 
         // Reference: 2026-04-19 10:00 UTC; asking for 22:00 should return same day 22:00.
         var after = UtcAt(2026, 4, 19, 10, 0);
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(22, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(22, 0), Utc);
 
         Assert.Equal(UtcAt(2026, 4, 19, 22, 0), next);
+    }
+
+    [Fact]
+    public void GetNextOccurrence_SeriesStartAfterReference_IsALowerBound()
+    {
+        var pattern = new TimeWindowRecurrencePattern(new TimeOnly(22, 0), new TimeOnly(6, 0));
+        var after = UtcAt(2026, 4, 19, 10, 0);
+
+        // A start later than the reference moves the first run past the start.
+        Assert.Equal(
+            UtcAt(2026, 4, 21, 22, 0),
+            pattern.GetNextOccurrence(after, UtcAt(2026, 4, 21, 12, 0), new TimeOnly(22, 0), Utc)
+        );
+
+        // A run exactly at the start counts: the bound is inclusive.
+        Assert.Equal(
+            UtcAt(2026, 4, 21, 22, 0),
+            pattern.GetNextOccurrence(after, UtcAt(2026, 4, 21, 22, 0), new TimeOnly(22, 0), Utc)
+        );
     }
 
     [Fact]
@@ -35,7 +54,7 @@ public class TimeWindowRecurrencePatternTests
 
         // Reference: 2026-04-19 23:00 UTC; asking for 22:00 should roll to next day.
         var after = UtcAt(2026, 4, 19, 23, 0);
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(22, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(22, 0), Utc);
 
         Assert.Equal(UtcAt(2026, 4, 20, 22, 0), next);
     }
@@ -50,7 +69,7 @@ public class TimeWindowRecurrencePatternTests
             allowedDays: AllowedDays.Monday);
 
         var after = UtcAt(2026, 4, 19, 10, 0); // Sunday 10:00
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(12, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(12, 0), Utc);
 
         // Should land on Monday 2026-04-20 at 12:00.
         Assert.Equal(UtcAt(2026, 4, 20, 12, 0), next);
@@ -68,7 +87,7 @@ public class TimeWindowRecurrencePatternTests
 
         // Start from Monday 2026-04-20 — next Friday is 2026-04-24.
         var after = UtcAt(2026, 4, 20, 10, 0);
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(20, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(20, 0), Utc);
 
         Assert.Equal(UtcAt(2026, 4, 24, 20, 0), next);
         Assert.Equal(DayOfWeek.Friday, next.DayOfWeek);
@@ -84,7 +103,7 @@ public class TimeWindowRecurrencePatternTests
             allowedMonths: AllowedMonths.October);
 
         var after = UtcAt(2026, 4, 19, 12, 0);
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(12, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(12, 0), Utc);
 
         Assert.Equal(10, next.Month);
         Assert.Equal(2026, next.Year);
@@ -101,7 +120,7 @@ public class TimeWindowRecurrencePatternTests
             allowedMonths: AllowedMonths.October);
 
         var after = UtcAt(2026, 1, 1, 0, 0);
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(21, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(21, 0), Utc);
 
         Assert.Equal(10, next.Month);
         Assert.Equal(DayOfWeek.Friday, next.DayOfWeek);
@@ -121,7 +140,7 @@ public class TimeWindowRecurrencePatternTests
         Assert.Equal(AllowedDays.All, pattern.AllowedDays);
 
         var after = UtcAt(2026, 4, 19, 10, 0); // Sunday
-        var next = pattern.GetNextOccurrence(after, new TimeOnly(12, 0), Utc);
+        var next = pattern.GetNextOccurrence(after, DateTime.MinValue, new TimeOnly(12, 0), Utc);
 
         // Any day is valid, so should land on same day.
         Assert.Equal(UtcAt(2026, 4, 19, 12, 0), next);

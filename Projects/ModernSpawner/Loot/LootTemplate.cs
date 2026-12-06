@@ -174,7 +174,7 @@ public class LootItem
 
     private static void ApplyProperty(Item item, string propertySpec)
     {
-        var equalsIndex = propertySpec.IndexOf('=');
+        var equalsIndex = propertySpec.IndexOf('=', StringComparison.Ordinal);
         if (equalsIndex < 0)
         {
             return;
