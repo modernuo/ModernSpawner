@@ -16,7 +16,7 @@ public class SpawnerEntryWizardGump : DynamicGump
 
     // Layout constants
     private const int Width = 480;
-    private const int Height = 520;
+    private const int Height = 600;
 
     // Text entry IDs
     private const int TextId_TypeName = 0;
@@ -24,12 +24,15 @@ public class SpawnerEntryWizardGump : DynamicGump
     private const int TextId_Probability = 2;
     private const int TextId_Properties = 3;
     private const int TextId_Parameters = 4;
-    private const int TextId_OnSpawnScript = 5;
-    private const int TextId_OnDespawnScript = 6;
     private const int TextId_PositioningRule = 7;
     private const int TextId_SpawnGroup = 8;
     private const int TextId_MinDelayMins = 9;
     private const int TextId_MaxDelayMins = 10;
+
+    // Script fields: six lines each, starting here.
+    internal const int ConditionFirstTextId = 20;
+    internal const int OnSpawnFirstTextId = 30;
+    internal const int OnDespawnFirstTextId = 40;
 
     // Button IDs
     private const int ButtonId_Cancel = 0;
@@ -42,6 +45,8 @@ public class SpawnerEntryWizardGump : DynamicGump
     private const int ButtonId_HelpParams = 12;
     private const int ButtonId_HelpOnSpawn = 13;
     private const int ButtonId_HelpPosRule = 14;
+    private const int ButtonId_HelpCondition = 15;
+    private const int ButtonId_HelpOnDespawn = 16;
 
     public override bool Singleton => true;
 
@@ -62,6 +67,18 @@ public class SpawnerEntryWizardGump : DynamicGump
         // Title
         builder.AddHtml(0, 10, Width, 20, "Spawn Entry Configuration", "#FFEA00", align: TextAlignment.Center);
 
+        // --- Footer Buttons ---
+        builder.AddButton(20, Height - 35, 0xFA2, 0xFA4, ButtonId_Delete);
+        builder.AddLabel(55, Height - 32, 0x20, "Delete Entry");
+
+        builder.AddButton(Width - 160, Height - 35, 0xFB7, 0xFB9, ButtonId_Save);
+        builder.AddLabel(Width - 125, Height - 32, 0x384, "Save");
+
+        builder.AddButton(Width - 80, Height - 35, 0xFB1, 0xFB3, ButtonId_Cancel);
+        builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
+
+        // Page 1: what spawns and where. The client returns both pages' fields together.
+        builder.AddPage(1);
         var y = 40;
 
         // --- Basic Info Section ---
@@ -138,30 +155,6 @@ public class SpawnerEntryWizardGump : DynamicGump
             TextId_Parameters, _entry.Parameters ?? "");
         y += 35;
 
-        // --- Scripts Section ---
-        builder.AddHtml(20, y, 200, 20, "Scripts", "#00BFFF");
-        builder.AddButton(Width - 180, y - 2, 0xFA5, 0xFA7, ButtonId_ConditionBuilder);
-        builder.AddLabel(Width - 145, y, 0x55, "Condition Builder...");
-        y += 25;
-
-        // OnSpawn Script
-        builder.AddLabel(20, y, 0x384, "OnSpawn:");
-        builder.AddButton(85, y - 2, 0x15E1, 0x15E5, ButtonId_HelpOnSpawn);
-        builder.AddLabel(102, y, 0x384, "?");
-        y += 20;
-        builder.AddImageTiled(20, y, Width - 40, 35, 0xA40);
-        builder.AddImageTiled(21, y + 1, Width - 42, 33, 0xBBC);
-        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 31, TextId_OnSpawnScript, _entry.GetScriptSource(EntryScriptHook.Spawn));
-        y += 42;
-
-        // OnDespawn Script
-        builder.AddLabel(20, y, 0x384, "OnDespawn:");
-        y += 20;
-        builder.AddImageTiled(20, y, Width - 40, 35, 0xA40);
-        builder.AddImageTiled(21, y + 1, Width - 42, 33, 0xBBC);
-        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 31, TextId_OnDespawnScript, _entry.GetScriptSource(EntryScriptHook.Death));
-        y += 45;
-
         // --- Positioning Section ---
         builder.AddHtml(20, y, 200, 20, "Positioning", "#00BFFF");
         y += 25;
@@ -180,15 +173,37 @@ public class SpawnerEntryWizardGump : DynamicGump
         builder.AddImageTiled(361, y - 1, 98, 20, 0xBBC);
         builder.AddTextEntry(364, y - 1, 93, 20, 0, TextId_SpawnGroup, _entry.SpawnGroup ?? "");
 
-        // --- Footer Buttons ---
-        builder.AddButton(20, Height - 35, 0xFA2, 0xFA4, ButtonId_Delete);
-        builder.AddLabel(55, Height - 32, 0x20, "Delete Entry");
+        builder.AddLabel(170, Height - 32, 0x384, "Scripts");
+        builder.AddButton(225, Height - 34, 0x15E1, 0x15E5, 0, GumpButtonType.Page, 2);
 
-        builder.AddButton(Width - 160, Height - 35, 0xFB7, 0xFB9, ButtonId_Save);
-        builder.AddLabel(Width - 125, Height - 32, 0x384, "Save");
+        // Page 2: the entry's scripts.
+        builder.AddPage(2);
+        y = 40;
+        builder.AddHtml(20, y, 200, 20, "Scripts", "#00BFFF");
+        builder.AddButton(Width - 180, y - 2, 0xFA5, 0xFA7, ButtonId_ConditionBuilder);
+        builder.AddLabel(Width - 145, y, 0x55, "Condition Builder...");
+        y += 25;
 
-        builder.AddButton(Width - 80, Height - 35, 0xFB1, 0xFB3, ButtonId_Cancel);
-        builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
+        y = AddScript(ref builder, y, "Condition (spawns only while true):", ButtonId_HelpCondition, ConditionFirstTextId, EntryScriptHook.Condition);
+        y = AddScript(ref builder, y, "OnSpawn (runs on each spawned entity):", ButtonId_HelpOnSpawn, OnSpawnFirstTextId, EntryScriptHook.Spawn);
+        AddScript(ref builder, y, "OnDespawn (runs when a spawned creature dies):", ButtonId_HelpOnDespawn, OnDespawnFirstTextId, EntryScriptHook.Death);
+
+        builder.AddButton(170, Height - 34, 0x15E3, 0x15E7, 0, GumpButtonType.Page, 1);
+        builder.AddLabel(190, Height - 32, 0x384, "Basic");
+    }
+
+    /// <summary>Adds one script's label, help button and six-line field. Returns the y for the next one.</summary>
+    private int AddScript(ref DynamicGumpBuilder builder, int y, string label, int helpButton, int firstTextId, EntryScriptHook hook)
+    {
+        builder.AddLabel(20, y, 0x384, label);
+        builder.AddButton(Width - 50, y - 2, 0x15E1, 0x15E5, helpButton);
+        builder.AddLabel(Width - 33, y, 0x384, "?");
+        y += 20;
+
+        y = ScriptGumpSave.AddScriptField(
+            ref builder, 20, y, Width - 40, firstTextId, _entry.GetScriptSource(hook), ModernSpawnerEntry.KindOf(hook)
+        );
+        return y + 6;
     }
 
     public override void OnResponse(NetState state, in RelayInfo info)
@@ -255,6 +270,14 @@ public class SpawnerEntryWizardGump : DynamicGump
                 from.SendMessage("OnSpawn: Script executed when this entity spawns. Use 'target' to reference the spawned entity.");
                 break;
 
+            case ButtonId_HelpCondition:
+                from.SendMessage("Condition: An expression checked before each spawn of this entry; it spawns only while true. Example: spawner.Count < 3");
+                break;
+
+            case ButtonId_HelpOnDespawn:
+                from.SendMessage("OnDespawn: Script executed when a spawned creature dies. Use 'target' to reference the creature.");
+                break;
+
             case ButtonId_HelpPosRule:
                 from.SendMessage("Positioning Rule: Special positioning. Examples: nearwater, avoidplayers, atspawner");
                 break;
@@ -307,10 +330,13 @@ public class SpawnerEntryWizardGump : DynamicGump
 
         // Scripts: saved through the checked setter; a refused one keeps the old source and is reported.
         saved &= ScriptGumpSave.SaveEntry(
-            _entry, EntryScriptHook.Spawn, "OnSpawn", info.GetTextEntry(TextId_OnSpawnScript), from, report
+            _entry, EntryScriptHook.Condition, "Condition", ScriptGumpSave.ReadField(info, ConditionFirstTextId), from, report
         );
         saved &= ScriptGumpSave.SaveEntry(
-            _entry, EntryScriptHook.Death, "OnDespawn", info.GetTextEntry(TextId_OnDespawnScript), from, report
+            _entry, EntryScriptHook.Spawn, "OnSpawn", ScriptGumpSave.ReadField(info, OnSpawnFirstTextId), from, report
+        );
+        saved &= ScriptGumpSave.SaveEntry(
+            _entry, EntryScriptHook.Death, "OnDespawn", ScriptGumpSave.ReadField(info, OnDespawnFirstTextId), from, report
         );
 
         // Positioning Rule

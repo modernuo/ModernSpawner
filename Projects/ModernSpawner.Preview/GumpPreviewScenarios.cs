@@ -58,7 +58,8 @@ public static class GumpPreviewScenarios
     }
 
     /// <summary>
-    /// The largest realistic spawner: many entries, a long name and notes, six triggers, every script.
+    /// The largest realistic spawner: many entries, a long name and notes, six triggers, every script, multi-line
+    /// scripts and an entry condition.
     /// </summary>
     public static ModernSpawner CreateFull(Point3D location, Map map)
     {
@@ -78,10 +79,22 @@ public static class GumpPreviewScenarios
         spawner.AddTriggerDefinition("proximity:12:true:false:5:0");
         spawner.AddTriggerDefinition("kill:3:false:true:any:false:0");
         spawner.AddTriggerDefinition("proximity:4:true");
-        spawner.SetScriptFromImport(SpawnerScriptHook.Activate, "broadcast(\"The gate opens\")", null);
+        spawner.SetScriptFromImport(
+            SpawnerScriptHook.Activate,
+            "broadcast(\"The gate opens\")\nspawner.Notes = \"Gate open\"",
+            null
+        );
         spawner.SetScriptFromImport(SpawnerScriptHook.Deactivate, "broadcast(\"The gate closes\")", null);
         spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, "if spawner.Count >= 6 then cancel() end", null);
         spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, "sound(0x1F5)", null);
+
+        var entry = spawner.ModernEntries[0];
+        entry.SetScriptFromImport(
+            EntryScriptHook.Spawn,
+            "target.Name = \"a gate rabbit\"\ntarget.Hue = 0x481\nsound(0x1F5)",
+            null
+        );
+        entry.SetScriptFromImport(EntryScriptHook.Condition, "spawner.Count < 6", null);
         return spawner;
     }
 

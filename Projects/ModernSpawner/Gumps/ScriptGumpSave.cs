@@ -2,44 +2,221 @@ using System;
 using System.Collections.Generic;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Gumps;
+using Server.Text;
 
 namespace Server.Engines.ModernSpawner;
 
 /// <summary>
-/// The render and save path every script text field in a gump shares: an unchanged field is left alone, a changed
-/// one goes through the checked setter, and a refused one keeps the old source and reports its first error to the
-/// editor. A stored source the single-line field cannot hold as it is (a line break, or more than
-/// <see cref="MaxFieldLength" /> characters, which arrive only by import) is shown read-only and never saved, so an
-/// OK cannot rewrite it; multi-line fields are PR 2.
+/// The render and save path every script text field in a gump shares. A field is <see cref="FieldLines" /> limited
+/// text entries of at most <see cref="MaxFieldLength" /> characters each, with the source's compile status under
+/// them. An unchanged field is left alone, a changed one goes through the checked setter, and a refused one keeps
+/// the old source and reports its first error to the editor. A stored source the field cannot hold as it is (more
+/// lines, or a longer line, which arrive only by import) is shown read-only and never saved, so an OK cannot
+/// rewrite it.
 /// </summary>
 internal static class ScriptGumpSave
 {
     /// <summary>The longest text a client may send back for one gump text field.</summary>
     public const int MaxFieldLength = 239;
 
-    private const int ReadOnlyPrefixLength = 24;
-    private const string ReadOnlyNote = "(multi-line or long script - edit via import; PR 2 adds multi-line fields)";
+    /// <summary>The number of one-line text entries a script field has.</summary>
+    public const int FieldLines = 6;
 
-    /// <summary>Whether the single-line gump field can show <paramref name="source" /> exactly as it is stored.</summary>
-    public static bool IsEditable(string source) =>
+    /// <summary>The height of one line of a script field.</summary>
+    public const int LineHeight = 18;
+
+    /// <summary>The height of the boxed lines of a script field, without its status line.</summary>
+    public const int BoxHeight = FieldLines * LineHeight + 4;
+
+    /// <summary>The full height of a script field: the boxed lines and the status line under them.</summary>
+    public const int FieldHeight = BoxHeight + 2 + LineHeight;
+
+    private const int ReadOnlyPrefixLength = 24;
+    private const string ReadOnlyNote = "(more than 6 lines or a line over 239 characters - edit via import)";
+
+    /// <summary>
+    /// Whether the six-line gump field can show <paramref name="source" /> as it is stored: null, or, with CRLF read
+    /// as LF and trailing blank lines ignored, at most <see cref="FieldLines" /> lines of at most
+    /// <see cref="MaxFieldLength" /> characters each.
+    /// </summary>
+    public static bool IsEditable(string source)
+    {
+        if (source == null)
+        {
+            return true;
+        }
+
+        var rest = source.AsSpan();
+        var lines = 0;
+        var usedLines = 0;
+        while (true)
+        {
+            var line = NextLine(ref rest, out var more);
+            lines++;
+            if (line.Length > MaxFieldLength || line.Contains('\r'))
+            {
+                return false;
+            }
+
+            if (!line.IsWhiteSpace())
+            {
+                usedLines = lines;
+            }
+
+            if (!more)
+            {
+                return usedLines <= FieldLines;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="source" /> fits one single-line text entry: null, or one line of at most
+    /// <see cref="MaxFieldLength" /> characters.
+    /// </summary>
+    public static bool IsSingleLine(string source) =>
         source == null || source.Length <= MaxFieldLength && source.AsSpan().IndexOfAny('\r', '\n') < 0;
 
     /// <summary>
-    /// Adds a script field: a text entry holding the stored source, or, for a source the field cannot hold, a
-    /// read-only label with its first line and a note on where to edit it.
+    /// Adds a script field at (<paramref name="x" />, <paramref name="y" />): <see cref="FieldLines" /> limited text
+    /// entries at ids <paramref name="firstTextId" /> onwards holding the stored source's lines, or, for a source the
+    /// field cannot hold, a read-only label with its first line and a note on where to edit it; then the source's
+    /// compile status as <paramref name="kind" />.
     /// </summary>
-    public static void AddScriptField(
-        ref DynamicGumpBuilder builder, int x, int y, int width, int height, int textId, string source
+    /// <returns>The y just below the field.</returns>
+    public static int AddScriptField(
+        ref DynamicGumpBuilder builder, int x, int y, int width, int firstTextId, string source, ScriptKind kind
     )
     {
+        builder.AddImageTiled(x, y, width, BoxHeight, 0xA40);
+        builder.AddImageTiled(x + 1, y + 1, width - 2, BoxHeight - 2, 0xBBC);
+
         if (IsEditable(source))
         {
-            builder.AddTextEntry(x, y, width, height, 0, textId, source ?? "");
+            var rest = (source ?? "").AsSpan();
+            var more = true;
+            for (var i = 0; i < FieldLines; i++)
+            {
+                var line = more ? NextLine(ref rest, out more) : ReadOnlySpan<char>.Empty;
+                builder.AddTextEntryLimited(
+                    x + 4, y + 2 + i * LineHeight, width - 8, LineHeight, 0, firstTextId + i, line, MaxFieldLength
+                );
+            }
         }
         else
         {
-            builder.AddHtml(x, y, width, height, ReadOnlyText(source), "#A0A0A0");
+            builder.AddHtml(x + 4, y + 2, width - 8, BoxHeight - 4, ReadOnlyText(source), "#A0A0A0");
         }
+
+        AddStatus(ref builder, x, y + BoxHeight + 2, width, source, kind);
+        return y + FieldHeight;
+    }
+
+    /// <summary>The compile status of a source: <c>(none)</c>, <c>OK</c>, or its first error and where it is.</summary>
+    private static void AddStatus(ref DynamicGumpBuilder builder, int x, int y, int width, string source, ScriptKind kind)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            builder.AddHtml(x, y, width, LineHeight, "(none)", "#A0A0A0");
+            return;
+        }
+
+        var compiled = ScriptCompiler.Compile(source, kind);
+        if (compiled.IsValid)
+        {
+            builder.AddHtml(x, y, width, LineHeight, "OK", "#00FF00");
+            return;
+        }
+
+        var e = compiled.Errors[0];
+        builder.AddHtml(x, y, width, LineHeight, $"line {e.Line}, col {e.Column}: {e.Message.FixHtml()}", "#FF4040");
+    }
+
+    /// <summary>
+    /// Reads a script field back: its lines joined with <c>\n</c>, each without trailing whitespace, and without
+    /// trailing empty lines. Empty when every line is blank; null when none of its lines came back.
+    /// </summary>
+    public static string ReadField(in RelayInfo info, int firstTextId)
+    {
+        var any = false;
+        var end = 0;
+        var sb = ValueStringBuilder.Create();
+        for (var i = 0; i < FieldLines; i++)
+        {
+            var line = info.GetTextEntry(firstTextId + i);
+            any |= line != null;
+            AppendLine(ref sb, line, i == 0, ref end);
+        }
+
+        var text = any ? sb.RawChars[..end].ToString() : null;
+        sb.Dispose();
+        return text;
+    }
+
+    /// <summary>
+    /// A source as <see cref="ReadField" /> would read it back from a field rendered with it: CRLF as LF, no trailing
+    /// whitespace on any line, no trailing empty lines. Null is empty.
+    /// </summary>
+    internal static string NormalizeLines(string source)
+    {
+        if (string.IsNullOrEmpty(source))
+        {
+            return "";
+        }
+
+        var end = 0;
+        var rest = source.AsSpan();
+        var first = true;
+        var more = true;
+        var sb = ValueStringBuilder.Create(source.Length);
+        while (more)
+        {
+            AppendLine(ref sb, NextLine(ref rest, out more), first, ref end);
+            first = false;
+        }
+
+        var text = sb.RawChars[..end].ToString();
+        sb.Dispose();
+        return text;
+    }
+
+    private static void AppendLine(ref ValueStringBuilder sb, scoped ReadOnlySpan<char> line, bool first, ref int end)
+    {
+        if (!first)
+        {
+            sb.Append('\n', 1);
+        }
+
+        line = line.TrimEnd();
+        sb.Append(line);
+        if (!line.IsEmpty)
+        {
+            end = sb.Length;
+        }
+    }
+
+    /// <summary>
+    /// Takes the next line off <paramref name="rest" />, without its line break (LF, or CRLF).
+    /// <paramref name="more" /> is false when it was the last line.
+    /// </summary>
+    private static ReadOnlySpan<char> NextLine(scoped ref ReadOnlySpan<char> rest, out bool more)
+    {
+        ReadOnlySpan<char> line;
+        var lineEnd = rest.IndexOf('\n');
+        if (lineEnd < 0)
+        {
+            line = rest;
+            rest = ReadOnlySpan<char>.Empty;
+            more = false;
+        }
+        else
+        {
+            line = rest[..lineEnd];
+            rest = rest[(lineEnd + 1)..];
+            more = true;
+        }
+
+        return line.Length > 0 && line[^1] == '\r' ? line[..^1] : line;
     }
 
     /// <summary>The read-only label of a source the field cannot hold: its first line, shortened, and the note.</summary>
@@ -108,7 +285,9 @@ internal static class ScriptGumpSave
     /// Checks a script for an entry that does not exist yet, so a refused one never leaves a half-configured entry
     /// behind. Returns false, after reporting, when <see cref="ModernSpawnerEntry.TrySetScript" /> would refuse it.
     /// </summary>
-    public static bool CanCreateEntryWith(string hookName, string text, Mobile from, Action<string> report = null)
+    public static bool CanCreateEntryWith(
+        EntryScriptHook hook, string hookName, string text, Mobile from, Action<string> report = null
+    )
     {
         var source = text?.Trim();
         if (string.IsNullOrEmpty(source))
@@ -122,7 +301,7 @@ internal static class ScriptGumpSave
             return false;
         }
 
-        var compiled = ScriptCompiler.Compile(source, ScriptKind.EntrySpawn);
+        var compiled = ScriptCompiler.Compile(source, ModernSpawnerEntry.KindOf(hook));
         if (compiled.IsValid)
         {
             return true;
@@ -134,8 +313,9 @@ internal static class ScriptGumpSave
 
     /// <summary>
     /// True when the field leaves the stored source alone: no field came back, the stored source was shown
-    /// read-only (<see cref="IsEditable" />), or the text is exactly what the field was rendered with, or the same
-    /// source once trimmed. Otherwise <paramref name="source" /> is the trimmed text to save.
+    /// read-only (<see cref="IsEditable" />), or the text is the stored source as the field reads it back
+    /// (<see cref="NormalizeLines" />), or differs from it only in leading whitespace. Otherwise
+    /// <paramref name="source" /> is the normalised text to save.
     /// </summary>
     private static bool IsUnchanged(string text, string stored, out string source)
     {
@@ -145,14 +325,9 @@ internal static class ScriptGumpSave
             return true;
         }
 
-        stored ??= "";
-        if (text == stored)
-        {
-            return true;
-        }
-
-        source = text.Trim();
-        return source == stored;
+        var normalStored = NormalizeLines(stored);
+        source = NormalizeLines(text);
+        return source == normalStored || source.AsSpan().Trim().SequenceEqual(normalStored.AsSpan().Trim());
     }
 
     private static void Report(Mobile from, string message, Action<string> report)

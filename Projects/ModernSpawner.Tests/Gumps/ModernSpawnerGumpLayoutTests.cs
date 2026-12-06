@@ -130,7 +130,7 @@ public class ModernSpawnerGumpLayoutTests
 
     private static PlayerMobile NewGameMaster() => new() { Name = "gm", AccessLevel = AccessLevel.GameMaster };
 
-    private static void WithRelay(IReadOnlyList<(int Id, string Text)> fields, Action<RelayInfo> run)
+    internal static void WithRelay(IReadOnlyList<(int Id, string Text)> fields, Action<RelayInfo> run)
     {
         var ids = new ushort[fields.Count];
         var ranges = new Range[fields.Count];
@@ -159,9 +159,9 @@ public class ModernSpawnerGumpLayoutTests
 
             var messages = new List<string>();
             var saved = true;
-            // Fields: 0 Activate (bad), 1 Deactivate (good), 2 BeforeSpawn (unchanged empty), 3 AfterSpawn (bad).
+            // First lines: 0 Activate (bad), 6 Deactivate (good), 12 BeforeSpawn (unchanged empty), 18 AfterSpawn (bad).
             WithRelay(
-                [(0, BadScript), (1, GoodScript), (2, ""), (3, "if")],
+                [(0, BadScript), (6, GoodScript), (12, ""), (18, "if")],
                 info => saved = new ScriptsConfigGump(spawner).SaveScripts(gm, info, messages.Add)
             );
 
@@ -236,14 +236,16 @@ public class ModernSpawnerGumpLayoutTests
 
     public static TheoryData<string> UnrepresentableSources() =>
     [
-        "spawner.Notes = \"one\"\nspawner.Notes = \"two\"",
-        "spawner.Notes = \"one\"\r\nspawner.Notes = \"two\"",
+        // Seven lines: one more than the field holds.
+        "spawner.Notes = \"one\"\nspawner.Notes = \"two\"\nspawner.Notes = \"two\"\nspawner.Notes = \"two\"\n"
+        + "spawner.Notes = \"two\"\nspawner.Notes = \"two\"\nspawner.Notes = \"two\"",
+        "spawner.Notes = \"one\"\r\nspawner.Notes = \"" + new string('x', 240) + "\"",
         "spawner.Notes = \"" + new string('x', 240) + "\""
     ];
 
     [Theory]
     [MemberData(nameof(UnrepresentableSources))]
-    public void ScriptsGump_UnrepresentableImportedSource_IsReadOnly_AndSurvivesOk(string imported)
+    public void ScriptsGump_TooLongImportedSource_IsReadOnly_AndSurvivesOk(string imported)
     {
         ModernSpawnerAccess.SetForTests();
         ScriptCompiler.ClearCache();
@@ -263,7 +265,7 @@ public class ModernSpawnerGumpLayoutTests
 
             // Whatever a client sends for the field, an OK leaves the imported source alone.
             WithRelay(
-                [(0, imported.Split('\n')[0].TrimEnd('\r')), (1, ""), (2, ""), (3, "")],
+                [(0, imported.Split('\n')[0].TrimEnd('\r')), (1, ""), (2, ""), (3, ""), (4, ""), (5, ""), (6, ""), (12, ""), (18, "")],
                 info => Assert.True(new ScriptsConfigGump(spawner).SaveScripts(gm, info))
             );
 
@@ -326,21 +328,31 @@ public class ModernSpawnerGumpLayoutTests
             entry.SetScriptFromImport(EntryScriptHook.Death, imported, "file/0x1");
             lines.Clear();
 
+            // The grid's one-line field cannot hold it and points at the wizard; the wizard's six-line fields can.
             var main = GumpLayout.Compile(new ModernSpawnerGump(spawner, entry));
             var wizard = GumpLayout.Compile(new SpawnerEntryWizardGump(spawner, entry));
-            Assert.Contains(main.Strings, s => s.Contains("edit via import"));
-            Assert.Contains(wizard.Strings, s => s.Contains("edit via import"));
+            Assert.Contains(main.Strings, s => s.Contains("multi-line: edit in the entry wizard"));
+            Assert.DoesNotContain(wizard.Strings, s => s.Contains("edit via import"));
+            Assert.Contains(
+                wizard.Elements,
+                e => e.Name == "textentrylimited" && e.Args[5] == SpawnerEntryWizardGump.OnSpawnFirstTextId + 1
+                    && e.Text == "target.Hue = 5"
+            );
             Assert.Empty(main.FindProblems());
             Assert.Empty(wizard.FindProblems());
 
+            // Even a one-line field sent for it does not cut the stored source down to one line.
             WithRelay(
                 [(0, "rabbit"), (1, "1"), (2, "100"), (3, ""), (4, ""), (5, "target.Name = \"a\"")],
                 info => new ModernSpawnerGump(spawner).CreateArray(info, gm)
             );
-            WithRelay(
-                [(5, "target.Name = \"a\""), (6, "target.Name = \"a\"")],
-                info => new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm)
-            );
+
+            // The wizard's fields come back as rendered.
+            var rendered = wizard.Elements
+                .Where(e => e.Name is "textentry" or "textentrylimited")
+                .Select(e => (e.Args[5], e.Text ?? ""))
+                .ToList();
+            WithRelay(rendered, info => new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm));
 
             Assert.Empty(lines);
             Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Spawn));
@@ -426,9 +438,12 @@ public class ModernSpawnerGumpLayoutTests
 
             var messages = new List<string>();
             var saved = true;
-            // The wizard's OnSpawn field is id 5 and OnDespawn is id 6.
+            // The first line of the wizard's OnSpawn and OnDespawn fields.
             WithRelay(
-                [(5, "target.Name = \"new\""), (6, "target.Name = ")],
+                [
+                    (SpawnerEntryWizardGump.OnSpawnFirstTextId, "target.Name = \"new\""),
+                    (SpawnerEntryWizardGump.OnDespawnFirstTextId, "target.Name = ")
+                ],
                 info => saved = new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm, messages.Add)
             );
 
