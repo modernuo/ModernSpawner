@@ -144,7 +144,7 @@ public sealed class StringLiteralExpression : ExpressionNode
 
 /// <summary>
 /// A root reference or a property read through one (e.g., trigMob, trigMob.Karma, target.Hits).
-/// Reading a property through a nil or deleted root is a runtime error.
+/// Reading a property through a nil or deleted root is a runtime error; a bare root naming a deleted entity reads as nil.
 /// Caches the property path at construction to avoid allocations during evaluation.
 /// </summary>
 public class PropertyAccessExpression : ExpressionNode
@@ -333,7 +333,8 @@ public sealed class LocalExpression : ExpressionNode
         Name = name;
     }
 
-    public override ScriptValue Evaluate(ScriptFrame frame) => frame.Locals[Slot];
+    /// <summary>The local's value; an entity deleted since it was stored reads as nil.</summary>
+    public override ScriptValue Evaluate(ScriptFrame frame) => frame.Locals[Slot].Current();
 }
 
 /// <summary>

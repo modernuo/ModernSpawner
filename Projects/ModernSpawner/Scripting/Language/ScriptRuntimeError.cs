@@ -14,9 +14,13 @@ public sealed class ScriptRuntimeError : Exception
     /// <summary>The 1-based source column of the failing construct.</summary>
     public int Column { get; }
 
+    /// <summary>The failure without its source position.</summary>
+    public string Reason { get; }
+
     public ScriptRuntimeError(string message, int line, int column) : base($"{line}:{column}: {message}")
     {
         Line = line;
         Column = column;
+        Reason = message;
     }
 }

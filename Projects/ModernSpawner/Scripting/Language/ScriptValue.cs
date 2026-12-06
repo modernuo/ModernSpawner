@@ -54,7 +54,8 @@ public readonly struct ScriptValue
 
     /// <summary>
     /// Classifies a CLR value: null is nil, CLR numerics are numbers, <see cref="IEntity" /> is an entity,
-    /// and anything else is carried as <see cref="ScriptValueKind.Other" />.
+    /// and anything else is carried as <see cref="ScriptValueKind.Other" />. A deleted entity is nil, so
+    /// <c>trigMob and trigMob.Karma &lt; 0</c> guards a deleted mobile as it guards a missing one.
     /// </summary>
     public static ScriptValue FromObject(object value) =>
         value switch
@@ -73,11 +74,17 @@ public readonly struct ScriptValue
             sbyte s        => From(s),
             decimal m      => From((double)m),
             string s       => new ScriptValue(ScriptValueKind.String, 0, s),
-            IEntity e      => new ScriptValue(ScriptValueKind.Entity, 0, e),
+            IEntity e      => e.Deleted ? Nil : new ScriptValue(ScriptValueKind.Entity, 0, e),
             _              => new ScriptValue(ScriptValueKind.Other, 0, value)
         };
 
     public bool IsNil => Kind == ScriptValueKind.Nil;
+
+    /// <summary>
+    /// This value as it reads now: an entity deleted since the value was taken reads as nil (spec §5.2).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ScriptValue Current() => Kind == ScriptValueKind.Entity && ((IEntity)Object).Deleted ? Nil : this;
 
     /// <summary>Lua truthiness: only nil and false are false.</summary>
     public bool IsTruthy => Kind switch
