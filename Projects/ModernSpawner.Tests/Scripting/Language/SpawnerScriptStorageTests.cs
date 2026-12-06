@@ -328,13 +328,19 @@ public sealed class SpawnerScriptStorageTests : IDisposable
         Assert.Contains("onActivateScriptEditor", json);
         Assert.Contains("onSpawnScriptEditor", json);
         var dtos = JsonSerializer.Deserialize<List<SpawnerDto>>(json, SpawnerJsonSerializer.Options);
+        _lines.Clear();
         var restored = (ModernSpawner)dtos[0].ToSpawner();
         _spawners.Add(restored);
 
         Assert.Equal("spawner.Notes = \"a\"", restored.GetScriptSource(SpawnerScriptHook.Activate));
-        Assert.Equal(EditorOf(gm), restored.GetScriptEditor(SpawnerScriptHook.Activate));
+        Assert.Equal($"import:{EditorOf(gm)}", restored.GetScriptEditor(SpawnerScriptHook.Activate));
         Assert.Equal("target.Name = \"s\"", restored.ModernEntries[0].GetScriptSource(EntryScriptHook.Spawn));
-        Assert.Equal(EditorOf(gm), restored.ModernEntries[0].GetScriptEditor(EntryScriptHook.Spawn));
+        Assert.Equal($"import:{EditorOf(gm)}", restored.ModernEntries[0].GetScriptEditor(EntryScriptHook.Spawn));
+
+        // [ImportSpawners reaches ApplyModernDto through ToSpawner, so the import is audited there.
+        var line = Assert.Single(_lines);
+        Assert.Contains("imported 1 spawner(s)", line);
+        Assert.Contains(restored.Serial.ToString(), line);
     }
 
     [Fact]
@@ -351,12 +357,48 @@ public sealed class SpawnerScriptStorageTests : IDisposable
         _spawners.Add(restored);
 
         Assert.Equal("spawner.Notes = \"b\"", restored.GetScriptSource(SpawnerScriptHook.BeforeSpawn));
-        Assert.Equal(EditorOf(gm), restored.GetScriptEditor(SpawnerScriptHook.BeforeSpawn));
+        Assert.Equal($"import:{EditorOf(gm)}", restored.GetScriptEditor(SpawnerScriptHook.BeforeSpawn));
         var entry = restored.ModernEntries[0];
         Assert.Equal("target.Name = \"s\"", entry.GetScriptSource(EntryScriptHook.Spawn));
         Assert.Equal("target.Name = \"k\"", entry.GetScriptSource(EntryScriptHook.Death));
-        Assert.Equal(EditorOf(gm), entry.GetScriptEditor(EntryScriptHook.Spawn));
-        Assert.Equal(EditorOf(gm), entry.GetScriptEditor(EntryScriptHook.Death));
+        Assert.Equal($"import:{EditorOf(gm)}", entry.GetScriptEditor(EntryScriptHook.Spawn));
+        Assert.Equal($"import:{EditorOf(gm)}", entry.GetScriptEditor(EntryScriptHook.Death));
+    }
+
+    [Theory]
+    [InlineData(null, "import")]
+    [InlineData("", "import")]
+    [InlineData("acct/0x1", "import:acct/0x1")]
+    [InlineData("import", "import")]
+    [InlineData("import:acct/0x1", "import:acct/0x1")]
+    public void ImportedEditor_IsMarkedAsAnImport(string fileEditor, string stored)
+    {
+        Assert.Equal(stored, ScriptEditing.ImportedEditor(fileEditor));
+    }
+
+    [Fact]
+    public void ApplyConfiguration_FromAFile_IsAudited()
+    {
+        var gm = NewStaff(AccessLevel.GameMaster, "applier");
+        var spawner = Place("Rabbit");
+        Directory.CreateDirectory(SpawnerFileManager.ExportRoot);
+        var name = $"ms-audit-{Guid.NewGuid():N}.json";
+        var path = Path.Combine(SpawnerFileManager.ExportRoot, name);
+        File.WriteAllText(path, """{ "name": "Audited Import" }""");
+        try
+        {
+            _lines.Clear();
+
+            SpawnerFileManager.ApplyConfiguration(spawner, name, gm);
+
+            var line = Assert.Single(_lines);
+            Assert.Contains("imported 1 spawner(s)", line);
+            Assert.Contains(name, line);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
@@ -396,7 +438,7 @@ public sealed class SpawnerScriptStorageTests : IDisposable
         Assert.Null(spawner.Notes);
         Assert.NotEqual("", ((Mobile)spawned).Name);
 
-        // Own JSON: an invalid script arrives inert too, with the editor the file recorded.
+        // Own JSON: an invalid script arrives inert too, with the editor the file recorded, marked as imported.
         var data = new SpawnerExportData
         {
             Name = "json inert",
@@ -407,7 +449,7 @@ public sealed class SpawnerScriptStorageTests : IDisposable
         _spawners.Add(fromJson);
         Assert.Equal("spawner.Notes = ", fromJson.GetScriptSource(SpawnerScriptHook.BeforeSpawn));
         Assert.False(fromJson.GetScript(SpawnerScriptHook.BeforeSpawn).IsValid);
-        Assert.Equal("someone/0x1", fromJson.GetScriptEditor(SpawnerScriptHook.BeforeSpawn));
+        Assert.Equal("import:someone/0x1", fromJson.GetScriptEditor(SpawnerScriptHook.BeforeSpawn));
     }
 
     [Fact]

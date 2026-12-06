@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Server.Engines.ModernSpawner.Scripting.Language;
 
 namespace Server.Engines.ModernSpawner.Serialization;
 
@@ -117,8 +118,9 @@ public static class SpawnerFileManager
     /// </summary>
     /// <param name="filePath">Path to the file to import.</param>
     /// <param name="map">Map to place the spawner on. If null, uses map from file.</param>
+    /// <param name="from">Who ran the import, for the audit line; null when no one did.</param>
     /// <returns>The created ModernSpawner (not yet added to world).</returns>
-    public static ModernSpawner Import(string filePath, Map map = null)
+    public static ModernSpawner Import(string filePath, Map map = null, Mobile from = null)
     {
         if (string.IsNullOrEmpty(filePath))
         {
@@ -132,13 +134,16 @@ public static class SpawnerFileManager
             throw new FileNotFoundException($"Spawner file not found: {filePath}");
         }
 
-        return ImportFromJson(filePath, map);
+        var spawner = ImportFromJson(filePath, map);
+        SpawnerAudit.ImportRan(from, filePath, 1);
+        return spawner;
     }
 
     /// <summary>
-    /// Imports multiple spawners from a JSON array file.
+    /// Imports multiple spawners from a JSON array file. <paramref name="from" /> is who ran the import, for the
+    /// audit line; null when no one did.
     /// </summary>
-    public static List<ModernSpawner> ImportMultiple(string filePath, Map defaultMap = null)
+    public static List<ModernSpawner> ImportMultiple(string filePath, Map defaultMap = null, Mobile from = null)
     {
         filePath = ResolvePathOrThrow(filePath);
 
@@ -155,13 +160,15 @@ public static class SpawnerFileManager
             spawners.Add(SpawnerJsonImporter.CreateSpawner(export, defaultMap));
         }
 
+        SpawnerAudit.ImportRan(from, filePath, spawners.Count);
         return spawners;
     }
 
     /// <summary>
-    /// Applies configuration from a file to an existing spawner.
+    /// Applies configuration from a file to an existing spawner. <paramref name="from" /> is who ran the import,
+    /// for the audit line; null when no one did.
     /// </summary>
-    public static void ApplyConfiguration(ModernSpawner spawner, string filePath)
+    public static void ApplyConfiguration(ModernSpawner spawner, string filePath, Mobile from = null)
     {
         ArgumentNullException.ThrowIfNull(spawner);
 
@@ -174,6 +181,7 @@ public static class SpawnerFileManager
 
         var jsonData = SpawnerJsonImporter.FromFile(filePath);
         SpawnerJsonImporter.ConfigureSpawner(spawner, jsonData);
+        SpawnerAudit.ImportRan(from, filePath, 1);
     }
 
     /// <summary>

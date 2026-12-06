@@ -269,7 +269,7 @@ public class ModernSpawnerGumpLayoutTests
 
             Assert.Empty(lines);
             Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
-            Assert.Equal("file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
+            Assert.Equal("import:file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
         }
         finally
         {
@@ -299,7 +299,7 @@ public class ModernSpawnerGumpLayoutTests
 
             Assert.Empty(lines);
             Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
-            Assert.Equal("file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
+            Assert.Equal("import:file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
         }
         finally
         {
@@ -345,7 +345,7 @@ public class ModernSpawnerGumpLayoutTests
             Assert.Empty(lines);
             Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Spawn));
             Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Death));
-            Assert.Equal("file/0x1", entry.GetScriptEditor(EntryScriptHook.Spawn));
+            Assert.Equal("import:file/0x1", entry.GetScriptEditor(EntryScriptHook.Spawn));
         }
         finally
         {

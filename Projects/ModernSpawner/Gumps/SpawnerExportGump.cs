@@ -426,7 +426,7 @@ public class SpawnerImportGump : DynamicGump
             }
 
             // Apply configuration
-            SpawnerFileManager.ApplyConfiguration(_spawner, fileName);
+            SpawnerFileManager.ApplyConfiguration(_spawner, fileName, from);
             from.SendMessage($"Configuration imported from: {fileName}");
             from.SendGump(new SpawnerSettingsGump(_spawner));
         }

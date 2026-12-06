@@ -556,7 +556,11 @@ Audit lines go to ModernUO's command log. Always logged: every script save (edit
 old and new source) and every `delete`. Logged for actions that touch players: `give`/`add`/`equip` into a
 player or a player's container, `take` from a player, `say` and `freeze` on a player (audited by default,
 message text excluded), and any property write when an object on the path touches a player. Detail text is
-escaped so a script cannot forge log lines. Each hook records its last editor.
+escaped so a script cannot forge log lines. Each hook records its last editor; a script that arrived by
+import records `import:` and the editor the file named, or `import` when it named none. Every import path
+writes an import line: the `[ModernSpawner` import commands, the XmlSpawner importer, the gump's
+apply-from-file and the file manager's imports (with the staff member and the file), and ModernUO's
+`[ImportSpawners` (one line per spawner from `ToSpawner`, without an editor, since ModernUO passes neither).
 
 ### 6.7 Compile, run and failures
 

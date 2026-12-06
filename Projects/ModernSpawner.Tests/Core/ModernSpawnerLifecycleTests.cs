@@ -184,8 +184,8 @@ public class ModernSpawnerLifecycleTests
         var clone = Assert.Single(copy.ModernEntries);
         Assert.Equal("target.Name = \"on spawn\"", clone.OnSpawnScript);
         Assert.Equal("target.Name = \"on despawn\"", clone.OnDespawnScript);
-        Assert.Equal("spawn/0x1", clone.GetScriptEditor(EntryScriptHook.Spawn));
-        Assert.Equal("death/0x2", clone.GetScriptEditor(EntryScriptHook.Death));
+        Assert.Equal("import:spawn/0x1", clone.GetScriptEditor(EntryScriptHook.Spawn));
+        Assert.Equal("import:death/0x2", clone.GetScriptEditor(EntryScriptHook.Death));
         Assert.Equal(TimeSpan.FromSeconds(11), clone.MinDelay);
         Assert.Equal(TimeSpan.FromSeconds(22), clone.MaxDelay);
         Assert.Equal("circle", clone.PositioningRule);

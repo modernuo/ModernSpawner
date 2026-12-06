@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Triggers;
 using Server.Engines.Spawners;
 using Server.Json;
@@ -253,6 +254,10 @@ public sealed record ModernSpawnerDto : SpawnerDto
             }
 
             spawner.ApplyModernDto(this);
+
+            // ModernUO's [ImportSpawners builds each spawner here and passes neither the staff member nor the
+            // file, so every DTO import is audited per spawner, without an editor.
+            SpawnerAudit.ImportRan(null, $"SpawnerDto {Guid} -> spawner {spawner.Serial}", 1);
 
             // The spawner comes back from ApplyDto already running, so OnStarted never ran for the
             // definitions ApplyModernDto just set.
