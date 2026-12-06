@@ -73,7 +73,24 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
     }
 
     [Fact]
-    public void Binding_FunctionResult_ReachesScript()
+    public void Binding_PureFunctionResult_ReachesCondition()
+    {
+        _spawner.Behavior = new TestWaves();
+
+        Assert.True(
+            ScriptRunner.EvaluateCondition(
+                ScriptCompiler.Compile("level() == 7", ScriptKind.EntryCondition, "TestWaves"), _spawner, null, null
+            )
+        );
+        Assert.False(
+            ScriptRunner.EvaluateCondition(
+                ScriptCompiler.Compile("level() == 8", ScriptKind.EntryCondition, "TestWaves"), _spawner, null, null
+            )
+        );
+    }
+
+    [Fact]
+    public void Binding_BehaviorFunction_RunsOnAttachedInstance()
     {
         _spawner.Behavior = new TestWaves();
         TestWaves.Calls = 0;
@@ -151,7 +168,10 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
         [ScriptFunction("ready", Pure = true, Result = ScriptValueKind.Boolean)]
         public ScriptValue Ready(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.True;
 
-        [ScriptFunction("take2", MinArgs = 1, MaxArgs = 1)]
+        [ScriptFunction("level", Pure = true, Result = ScriptValueKind.Number)]
+        public ScriptValue Level(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.From(7.0);
+
+        [ScriptFunction("take2",MinArgs = 1, MaxArgs = 1)]
         public ScriptValue Take2(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
 
         [ScriptFunction("boom")]

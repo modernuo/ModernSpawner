@@ -63,6 +63,39 @@ public sealed class SpawnerBehaviorRegistryTests : IDisposable
     }
 
     [Fact]
+    public void Register_FunctionShadowingAction_IsSkipped()
+    {
+        ScriptActions.Configure();
+        Assert.True(ScriptFunctions.TryGet("msg", out _));
+
+        Assert.True(SpawnerBehaviors.Register(typeof(TestWaves)));
+
+        Assert.True(SpawnerBehaviors.TryGet("TestWaves", out var info));
+        Assert.False(info.TryGetFunction("msg", out _));
+    }
+
+    [Fact]
+    public void Register_DuplicateFunctionName_RegistersOneAndKeepsTheBehavior()
+    {
+        // Reflection does not order methods, so which of the two wins is unspecified; one is kept, not both.
+        Assert.True(SpawnerBehaviors.Register(typeof(TestWaves)));
+
+        Assert.True(SpawnerBehaviors.TryGet("TestWaves", out var info));
+        Assert.True(info.TryGetFunction("twice", out var twice));
+        Assert.Equal("twice", twice.Name);
+        Assert.True(info.TryGetFunction("bump", out _));
+    }
+
+    [Fact]
+    public void Register_MaxArgsBelowMinArgs_IsSkipped()
+    {
+        Assert.True(SpawnerBehaviors.Register(typeof(TestWaves)));
+
+        Assert.True(SpawnerBehaviors.TryGet("TestWaves", out var info));
+        Assert.False(info.TryGetFunction("backwards", out _));
+    }
+
+    [Fact]
     public void Register_WrongMethodShape_IsSkipped()
     {
         Assert.True(SpawnerBehaviors.Register(typeof(TestWaves)));
@@ -99,6 +132,18 @@ public sealed class SpawnerBehaviorRegistryTests : IDisposable
 
         [ScriptFunction("random", MinArgs = 2, MaxArgs = 2)]
         public ScriptValue Random(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
+
+        [ScriptFunction("msg", MinArgs = 1, MaxArgs = 2)]
+        public ScriptValue Msg(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
+
+        [ScriptFunction("twice")]
+        public ScriptValue TwiceA(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
+
+        [ScriptFunction("twice", MinArgs = 1, MaxArgs = 1)]
+        public ScriptValue TwiceB(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
+
+        [ScriptFunction("backwards", MinArgs = 2, MaxArgs = 1)]
+        public ScriptValue Backwards(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
 
         [ScriptFunction("bad")]
         public int Bad() => 0;

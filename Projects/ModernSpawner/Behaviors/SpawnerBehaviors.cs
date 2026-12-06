@@ -38,18 +38,36 @@ public static class SpawnerBehaviors
             return;
         }
 
-        _configured = true;
-
         foreach (var assembly in AssemblyHandler.Assemblies ?? [])
         {
-            foreach (var type in assembly.GetTypes())
+            foreach (var type in GetLoadableTypes(assembly))
             {
-                if (type.IsSubclassOf(typeof(SpawnerBehavior)) && !type.IsAbstract
+                if (type != null && type.IsSubclassOf(typeof(SpawnerBehavior)) && !type.IsAbstract
                     && type.IsDefined(typeof(SpawnerBehaviorAttribute), false))
                 {
                     Register(type);
                 }
             }
+        }
+
+        _configured = true;
+    }
+
+    /// <summary>The assembly's types; when some fail to load, the ones that did, with a warning.</summary>
+    private static Type[] GetLoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException e)
+        {
+            Logger.Warning(
+                e,
+                "Some types in {Assembly} could not be loaded; spawner behaviours among them are not registered",
+                assembly.GetName().Name
+            );
+            return e.Types;
         }
     }
 
@@ -233,6 +251,14 @@ public static class SpawnerBehaviors
             }
             catch (Exception e) when (e is not (ScriptActionError or ScriptRuntimeError))
             {
+                // The script failure carries only the message; the exception itself goes to the log.
+                Logger.Error(
+                    e,
+                    "Script function '{Function}' of behaviour '{Behavior}' threw on spawner {Serial}",
+                    fnName,
+                    behaviorName,
+                    frame.Spawner.Serial
+                );
                 throw new ScriptActionError(e.Message);
             }
         };

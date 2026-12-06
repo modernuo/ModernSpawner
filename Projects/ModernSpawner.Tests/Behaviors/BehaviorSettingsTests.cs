@@ -51,6 +51,17 @@ public class BehaviorSettingsTests
     }
 
     [Fact]
+    public void Settings_NullName_IsFalse()
+    {
+        Assert.True(BehaviorSettings.TryParse("waves 3 waveDelay 10 bosses 1", out var settings, out _));
+
+        Assert.False(settings.TryGetString(null, out _));
+        Assert.False(settings.TryGetInt(null, out _));
+        Assert.False(settings.TryGetSeconds(null, out _));
+        Assert.False(settings.TryGetSerials(null, out _));
+    }
+
+    [Fact]
     public void Settings_OddTokenCount_FailsNamingTheToken()
     {
         Assert.False(BehaviorSettings.TryParse("waves", out _, out var error));

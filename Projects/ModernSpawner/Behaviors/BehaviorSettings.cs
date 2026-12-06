@@ -65,7 +65,7 @@ public readonly struct BehaviorSettings
 
     public bool TryGetString(string name, out string value)
     {
-        if (_values != null)
+        if (_values != null && name != null)
         {
             return _values.TryGetValue(name, out value);
         }
