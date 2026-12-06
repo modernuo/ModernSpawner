@@ -5,8 +5,14 @@ exec >>"$JOB_DIR/out.log" 2>&1
 # Shots land in $JOB_DIR/shots (<gump>.<scenario>_{gpu,ui,screen}.png); the client log is $JOB_DIR/client.log.
 set -u
 TOOLS="${MS_GUMP_TOOLS:-C:/Repositories/ModernSpawner-wt-muo-update/tools/gump-screenshots}"
-EXE="${MS_CUO_EXE:-C:/Repositories/cuo-fps-test/bin/cuo.exe}"
-PACK="C:/Repositories/uo-packs/$(tr -d '\r\n' < C:/Repositories/uo-packs/CURRENT)"
+EXE="${MS_CUO_EXE:-C:/Users/kamron/cuo-builds/clean-03b184cf8-aot/cuo.exe}"
+# The pack must match the client binary. The default client (clean 03b184cf8 AOT build) reads the current
+# pack (uo-packs/CURRENT, classic-1.6). The older published client (cuo-fps-test, 19b659975) predates the
+# classic-1.6 gumps codec ("gumps.bin: record 0 has a bad codec") and needs MS_PACK=classic-1.4.
+case "${MS_PACK:-current}" in
+  current) PACK="C:/Repositories/uo-packs/$(tr -d '\r\n' < C:/Repositories/uo-packs/CURRENT)" ;;
+  *) PACK="C:/Repositories/uo-packs/${MS_PACK}" ;;
+esac
 export DOTNET_GCHeapHardLimit=0x200000000
 
 if ! netstat -ano | grep -q "127.0.0.1:2594 .*LISTENING"; then

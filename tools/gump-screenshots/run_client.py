@@ -12,6 +12,7 @@ p.add_argument('--pack', required=True)
 p.add_argument('--user', default='kbatman2')
 p.add_argument('--port', type=int, default=2594)
 p.add_argument('--timeout', type=float, default=240)
+p.add_argument('--window', default='1800x1000', help='window client size WxH; big enough that no gump is cut off')
 p.add_argument('--uo', default=r'C:\Ultima Online Classic')
 p.add_argument('--env', action='append', default=[], help='extra KEY=VALUE for the client')
 a = p.parse_args()
@@ -35,6 +36,9 @@ os.makedirs(os.path.join(work, 'profiles'))
 settings = dict(username=a.user, password=enc_password(pw), ip='127.0.0.1', port=a.port, ultimaonlinedirectory=a.uo,
                 clientversion='7.0.103.0', lastservernum=1, is_win_maximized=False, saveaccount=False, autologin=True,
                 login_music=False, plugins=[], pack=a.pack)
+win_w, win_h = (int(v) for v in a.window.split('x'))
+settings['window_size'] = {'X': win_w, 'Y': win_h}
+settings['window_position'] = {'X': 0, 'Y': 0}
 spath = os.path.join(work, 'settings.json')
 json.dump(settings, open(spath, 'w'))
 log = os.path.join(work, 'client.log')

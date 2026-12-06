@@ -20,3 +20,6 @@
 /.claude
 
 .DS_Store
+
+# Local test shard (tools/test-shard/stage.sh)
+/.testshard/
