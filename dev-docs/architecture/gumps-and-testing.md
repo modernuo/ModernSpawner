@@ -33,11 +33,13 @@ an opt-in, zero-alloc counter set with seven `[ModernSpawnerPerf*` commands.
   calls `Initialize()` once per process; every world-backed test carries
   `[Collection("Sequential ModernSpawner Tests")]` (`DisableParallelization = true`) since the bootstrap
   and `World` are process-global singletons.
-- Known limitation: `Core._now` is `internal` to `Server.dll` with `InternalsVisibleTo` naming only
-  `Server.Tests` and `UOContent.Tests`, so `ModernSpawnerTestServer` cannot seed the loop clock and
-  `Core.Now` stays `DateTime.MinValue` for this host. Nothing on the spawner lifecycle paths currently
-  depends on an absolute wall clock, but a future test that reads or advances the clock needs the
-  prerequisite in `../modernuo-prerequisites.md`.
+- **Clock.** `Server.dll` grants `InternalsVisibleTo("ModernSpawner.Tests")` (ModernUO #2636), so
+  `ModernSpawnerTestServer` seeds `Core._now` to a fixed `FixedStartTime` (2020-01-01 12:00 UTC, outside the
+  night windows the trigger tests use) and every run takes the same wall-clock branches.
+  `ModernSpawnerTestServer.AdvanceClock` only ever moves it forward, and the clock is shared by the whole
+  collection, so a test asserts on elapsed intervals, never on an absolute `Core.Now` deadline.
+  `TimerWheelScope` gives a test its own timer wheel; its `Advance` moves the clock and the tick count
+  together and fires the timers that came due.
 - `Projects/ModernSpawner.Tests/Core/ModernSpawnerLifecycleTests.cs` is the current end-to-end suite over
   the fixture: spawn/kill/respawn, stop/start (with activate-script dispatch), dupe (asserts every field
   `CloneEntry` copies), DTO round trip, binary save round trip, and kill-hook dispatch (`OnSpawnedDeath`
