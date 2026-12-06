@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using Server.Commands;
 
 namespace Server.Engines.ModernSpawner.Scripting.Language;
@@ -31,11 +30,17 @@ public sealed class ScriptPropertyPath
 {
     private const int MaxEnumBoxes = 64;
 
+    /// <summary>
+    /// How many resolved chains are shared. Non-literal <c>setOn</c> paths can be built per run, so past this the
+    /// shared cache stops growing; a path still keeps its own last chain in its inline cache.
+    /// </summary>
+    internal const int MaxCachedChains = 1024;
+
     // Ruling R14: writes are denied all five names; reads are denied only Account.
     private static readonly string[] _writeDenyList = ["AccessLevel", "Account", "Serial", "Deleted", "Player"];
     private static readonly string[] _readDenyList = ["Account"];
 
-    // Every resolved chain, so a path that meets a type another path already resolved compiles nothing.
+    // Resolved chains, so a path that meets a type another path already resolved compiles nothing (capped).
     private static readonly Dictionary<(Type, string, PropertyAccess, AccessLevel), Chain> _chains = new();
 
     private readonly string[] _segments;
@@ -84,6 +89,9 @@ public sealed class ScriptPropertyPath
 
     /// <summary>The error binding found without a runtime type, or null. A path with one fails every run.</summary>
     public string CompileError { get; }
+
+    /// <summary>How many resolved chains the shared cache holds.</summary>
+    internal static int CachedChainCount => _chains.Count;
 
     /// <summary>The leaf's CLR type when the root's type is known at compile time (spawner, entry); else null.</summary>
     public Type StaticLeafType { get; }
@@ -394,8 +402,16 @@ public sealed class ScriptPropertyPath
         var chain = _last;
         if (chain == null || chain.RootType != type || chain.Level != level)
         {
-            ref var shared = ref CollectionsMarshal.GetValueRefOrAddDefault(_chains, (type, Text, Access, level), out _);
-            chain = shared ??= Build(type, level);
+            var key = (type, Text, Access, level);
+            if (!_chains.TryGetValue(key, out chain))
+            {
+                chain = Build(type, level);
+                if (_chains.Count < MaxCachedChains)
+                {
+                    _chains[key] = chain;
+                }
+            }
+
             _last = chain;
         }
 

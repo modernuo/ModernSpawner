@@ -575,6 +575,22 @@ public sealed class ScriptAccessTests : IDisposable
         }
     }
     [Fact]
+    public void ChainCache_IsCapped_ForPathsBuiltAtRunTime()
+    {
+        // Non-literal setOn paths are built per run, so each distinct one would otherwise add a cached chain.
+        for (var i = 0; i < ScriptPropertyPath.MaxCachedChains + 100; i++)
+        {
+            var path = ScriptPropertyPath.Create("object", [$"NoSuchProperty{i}"], PropertyAccess.Write, 1, 1);
+            Assert.Null(path.ResolveLeafType(typeof(Key), AccessLevel.GameMaster, out _));
+        }
+
+        Assert.True(
+            ScriptPropertyPath.CachedChainCount <= ScriptPropertyPath.MaxCachedChains,
+            $"{ScriptPropertyPath.CachedChainCount} cached chains"
+        );
+    }
+
+    [Fact]
     public void IndexerPath_IsRejected_NotThrown()
     {
         var item = new IndexedTestItem();
