@@ -1,4 +1,6 @@
 using Server.Engines.ModernSpawner.Migration;
+using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Mobiles;
 using Xunit;
 
 namespace Server.Engines.ModernSpawner.Tests.Migration;
@@ -63,5 +65,59 @@ public class XmlSpawnerPropertyExpressionTests
         Assert.False(XmlSpawnerPropertyExpression.TryTranslate("", out var expression, out var reason));
         Assert.Null(expression);
         Assert.NotNull(reason);
+    }
+}
+
+/// <summary>
+/// Translated conditions compiled and evaluated against a live mobile, so what the migrator emits is checked as
+/// the script language reads it, not only as text.
+/// </summary>
+[Collection("Sequential ModernSpawner Tests")]
+public class XmlSpawnerPropertyExpressionEvaluationTests
+{
+    private static bool Evaluate(string xml, Mobile trigMob)
+    {
+        Assert.True(XmlSpawnerPropertyExpression.TryTranslate(xml, out var expression, out var reason), reason);
+        var script = ScriptCompiler.Compile(expression, ScriptKind.TriggerWhen);
+        Assert.True(script.IsValid, script.Errors.Count > 0 ? $"{expression}: {script.Errors[0]}" : expression);
+        return ScriptRunner.EvaluateCondition(script, null, null, trigMob);
+    }
+
+    [Theory]
+    [InlineData(@"Name=a\b", @"a\b")]
+    [InlineData(@"Name=back\", @"back\")]
+    [InlineData(@"Name=say\""hi", @"say\""hi")]
+    [InlineData(@"Name=\n", @"\n")]
+    public void StringOperand_WithBackslash_CompilesAndMatchesItsValue(string xml, string name)
+    {
+        var mobile = new PlayerMobile { Name = name };
+        try
+        {
+            Assert.True(Evaluate(xml, mobile));
+
+            mobile.Name = "other";
+            Assert.False(Evaluate(xml, mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void NotEqual_CompilesAndEvaluates()
+    {
+        var mobile = new PlayerMobile { Karma = 5 };
+        try
+        {
+            Assert.True(Evaluate("Karma!=0", mobile));
+
+            mobile.Karma = 0;
+            Assert.False(Evaluate("Karma!=0", mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
     }
 }

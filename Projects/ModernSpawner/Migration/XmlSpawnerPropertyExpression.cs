@@ -215,8 +215,23 @@ public static class XmlSpawnerPropertyExpression
             return false;
         }
 
-        expression = $"\"{operand.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+        expression = QuoteString(operand);
         return true;
+    }
+
+    /// <summary>
+    /// A string literal holding exactly <paramref name="value" />: the backslash is escaped first, so the escapes
+    /// added after it for the quote and line breaks are not themselves doubled.
+    /// </summary>
+    private static string QuoteString(string value)
+    {
+        var escaped = value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace("\n", "\\n", StringComparison.Ordinal)
+            .Replace("\r", "\\r", StringComparison.Ordinal);
+
+        return $"\"{escaped}\"";
     }
 
     private static bool IsSimplePropertyPath(string value)
