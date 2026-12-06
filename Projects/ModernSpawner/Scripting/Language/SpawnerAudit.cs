@@ -112,13 +112,14 @@ public static class SpawnerAudit
     {
         var editor = frame.Kind switch
         {
-            ScriptKind.Activate    => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.Activate),
-            ScriptKind.Deactivate  => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.Deactivate),
-            ScriptKind.BeforeSpawn => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.BeforeSpawn),
-            ScriptKind.AfterSpawn  => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.AfterSpawn),
-            ScriptKind.EntrySpawn  => frame.Entry?.GetScriptEditor(EntryScriptHook.Spawn),
-            ScriptKind.EntryDeath  => frame.Entry?.GetScriptEditor(EntryScriptHook.Death),
-            _                      => null
+            ScriptKind.Activate       => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.Activate),
+            ScriptKind.Deactivate     => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.Deactivate),
+            ScriptKind.BeforeSpawn    => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.BeforeSpawn),
+            ScriptKind.AfterSpawn     => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.AfterSpawn),
+            ScriptKind.EntrySpawn     => frame.Entry?.GetScriptEditor(EntryScriptHook.Spawn),
+            ScriptKind.EntryDeath     => frame.Entry?.GetScriptEditor(EntryScriptHook.Death),
+            ScriptKind.EntryCondition => frame.Entry?.GetScriptEditor(EntryScriptHook.Condition),
+            _                         => null
         };
 
         // An imported editor is free text from a file, so it is escaped like any other value.

@@ -1016,6 +1016,29 @@ public partial class ModernSpawner : Spawner
         return GetSpawnPosition(spawned, map);
     }
 
+    /// <summary>
+    /// Evaluates the entry's condition before each attempt to spawn from it, on every spawn path. An entry
+    /// with no condition costs one null check; false, a runtime failure or an invalid stored source skips the
+    /// attempt, which <see cref="SpawnEntry" /> then backs off like any failed placement (rulings P1, P2).
+    /// </summary>
+    /// <param name="entry">The entry about to spawn.</param>
+    /// <returns>False to skip this attempt.</returns>
+    protected override bool OnBeforeSpawn(SpawnerEntry entry)
+    {
+        if (entry is not ModernSpawnerEntry modern ||
+            string.IsNullOrEmpty(modern.GetScriptSource(EntryScriptHook.Condition)))
+        {
+            return true;
+        }
+
+        return ScriptRunner.EvaluateCondition(
+            modern.GetScript(EntryScriptHook.Condition),
+            this,
+            modern,
+            _cycleTriggeringMobile
+        );
+    }
+
     /// <inheritdoc />
     protected override void OnSpawned(SpawnerEntry entry, ISpawnable spawned)
     {

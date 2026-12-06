@@ -136,6 +136,7 @@ public class ModernSpawnerLifecycleTests
         var source = spawner.ModernEntries[0];
         source.SetScriptFromImport(EntryScriptHook.Spawn, "target.Name = \"on spawn\"", "spawn/0x1");
         source.SetScriptFromImport(EntryScriptHook.Death, "target.Name = \"on despawn\"", "death/0x2");
+        source.SetScriptFromImport(EntryScriptHook.Condition, "entry.Subgroup == 3", "cond/0x3");
         source.MinDelay = TimeSpan.FromSeconds(11);
         source.MaxDelay = TimeSpan.FromSeconds(22);
         source.PositioningRule = "circle";
@@ -186,6 +187,8 @@ public class ModernSpawnerLifecycleTests
         Assert.Equal("target.Name = \"on despawn\"", clone.OnDespawnScript);
         Assert.Equal("import:spawn/0x1", clone.GetScriptEditor(EntryScriptHook.Spawn));
         Assert.Equal("import:death/0x2", clone.GetScriptEditor(EntryScriptHook.Death));
+        Assert.Equal("entry.Subgroup == 3", clone.GetScriptSource(EntryScriptHook.Condition));
+        Assert.Equal("import:cond/0x3", clone.GetScriptEditor(EntryScriptHook.Condition));
         Assert.Equal(TimeSpan.FromSeconds(11), clone.MinDelay);
         Assert.Equal(TimeSpan.FromSeconds(22), clone.MaxDelay);
         Assert.Equal("circle", clone.PositioningRule);
@@ -210,6 +213,7 @@ public class ModernSpawnerLifecycleTests
     {
         var spawner = Place("Rabbit");
         spawner.ModernEntries[0].LootTemplate = "goblin";
+        spawner.ModernEntries[0].SetScriptFromImport(EntryScriptHook.Condition, "entry.Subgroup == 0", "cond/0x3");
         spawner.CycleMode = SpawnCycleMode.Sequential;
         // The base all-dead-then-respawn flag: binary-persisted, and easy to lose on the DTO path.
         spawner.Group = true;
@@ -220,6 +224,10 @@ public class ModernSpawnerLifecycleTests
         var loaded = (ModernSpawner)dtos[0].ToSpawner();
 
         Assert.Equal("goblin", loaded.ModernEntries[0].LootTemplate);
+        Assert.Contains("\"condition\"", json);
+        Assert.Contains("\"conditionEditor\"", json);
+        Assert.Equal("entry.Subgroup == 0", loaded.ModernEntries[0].GetScriptSource(EntryScriptHook.Condition));
+        Assert.Equal("import:cond/0x3", loaded.ModernEntries[0].GetScriptEditor(EntryScriptHook.Condition));
         Assert.Equal(SpawnCycleMode.Sequential, loaded.CycleMode);
         Assert.True(loaded.Group);
         Assert.Equal("proximity:8:true", Assert.Single(loaded.TriggerDefinitions).Text);
@@ -258,6 +266,7 @@ public class ModernSpawnerLifecycleTests
     {
         var spawner = Place("Rabbit");
         spawner.ModernEntries[0].Subgroup = 2;
+        spawner.ModernEntries[0].SetScriptFromImport(EntryScriptHook.Condition, "entry.Subgroup == 2", "cond/0x3");
         spawner.Spawn();
         Assert.Single(spawner.Spawned);
 
@@ -269,6 +278,8 @@ public class ModernSpawnerLifecycleTests
         loaded.Deserialize(new BufferReader(bytes));
 
         Assert.Equal(2, loaded.ModernEntries[0].Subgroup);
+        Assert.Equal("entry.Subgroup == 2", loaded.ModernEntries[0].GetScriptSource(EntryScriptHook.Condition));
+        Assert.Equal("import:cond/0x3", loaded.ModernEntries[0].GetScriptEditor(EntryScriptHook.Condition));
         Assert.Single(loaded.ModernEntries[0].Spawned);
         Assert.Single(loaded.Spawned);
 

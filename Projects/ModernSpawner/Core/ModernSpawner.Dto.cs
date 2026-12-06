@@ -95,6 +95,7 @@ public partial class ModernSpawner
                 var entry = entries[i];
                 entry.SetScriptFromImport(EntryScriptHook.Spawn, entry.OnSpawnScript, entry.OnSpawnScriptEditor);
                 entry.SetScriptFromImport(EntryScriptHook.Death, entry.OnDespawnScript, entry.OnDeathScriptEditor);
+                entry.SetScriptFromImport(EntryScriptHook.Condition, entry.ConditionScript, entry.ConditionScriptEditor);
             }
         }
 

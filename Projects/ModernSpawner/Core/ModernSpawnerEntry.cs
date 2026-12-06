@@ -105,9 +105,23 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     [SerializedJsonPropertyName("onDeathScriptEditor")]
     private string _onDeathScriptEditor;
 
+    /// <summary>
+    /// Source of the pure condition evaluated before every attempt to spawn from this entry; null or empty
+    /// always passes. Staff set it through <see cref="TrySetScript" />; the public setter exists for the JSON DTO.
+    /// </summary>
+    [SerializableField(14)]
+    [SerializedJsonPropertyName("condition")]
+    private string _conditionScript;
+
+    /// <summary>The last editor of the condition: <c>account/serial</c>, <c>import</c>, or null.</summary>
+    [SerializableField(15)]
+    [SerializedJsonPropertyName("conditionEditor")]
+    private string _conditionScriptEditor;
+
     // Runtime only: the compiled program for each stored source, recompiled when the source changes.
     private ScriptSlot _spawnSlot;
     private ScriptSlot _deathSlot;
+    private ScriptSlot _conditionSlot;
 
     public ModernSpawnerEntry(BaseSpawner parent) : base(parent)
     {
@@ -161,27 +175,30 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     public static ScriptKind KindOf(EntryScriptHook hook) =>
         hook switch
         {
-            EntryScriptHook.Spawn => ScriptKind.EntrySpawn,
-            EntryScriptHook.Death => ScriptKind.EntryDeath,
-            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+            EntryScriptHook.Spawn     => ScriptKind.EntrySpawn,
+            EntryScriptHook.Death     => ScriptKind.EntryDeath,
+            EntryScriptHook.Condition => ScriptKind.EntryCondition,
+            _                         => throw new ArgumentOutOfRangeException(nameof(hook))
         };
 
     /// <summary>The stored source of a hook, or null when it has none.</summary>
     public string GetScriptSource(EntryScriptHook hook) =>
         hook switch
         {
-            EntryScriptHook.Spawn => _onSpawnScript,
-            EntryScriptHook.Death => _onDespawnScript,
-            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+            EntryScriptHook.Spawn     => _onSpawnScript,
+            EntryScriptHook.Death     => _onDespawnScript,
+            EntryScriptHook.Condition => _conditionScript,
+            _                         => throw new ArgumentOutOfRangeException(nameof(hook))
         };
 
     /// <summary>The last editor of a hook's script: <c>account/serial</c>, <c>import</c>, or null.</summary>
     internal string GetScriptEditor(EntryScriptHook hook) =>
         hook switch
         {
-            EntryScriptHook.Spawn => _onSpawnScriptEditor,
-            EntryScriptHook.Death => _onDeathScriptEditor,
-            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+            EntryScriptHook.Spawn     => _onSpawnScriptEditor,
+            EntryScriptHook.Death     => _onDeathScriptEditor,
+            EntryScriptHook.Condition => _conditionScriptEditor,
+            _                         => throw new ArgumentOutOfRangeException(nameof(hook))
         };
 
     /// <summary>
@@ -194,7 +211,9 @@ public partial class ModernSpawnerEntry : SpawnerEntry
         {
             EntryScriptHook.Spawn => _spawnSlot.Get(_onSpawnScript, ScriptKind.EntrySpawn, Parent as ModernSpawner),
             EntryScriptHook.Death => _deathSlot.Get(_onDespawnScript, ScriptKind.EntryDeath, Parent as ModernSpawner),
-            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+            EntryScriptHook.Condition =>
+                _conditionSlot.Get(_conditionScript, ScriptKind.EntryCondition, Parent as ModernSpawner),
+            _ => throw new ArgumentOutOfRangeException(nameof(hook))
         };
 
     /// <summary>
@@ -228,7 +247,7 @@ public partial class ModernSpawnerEntry : SpawnerEntry
         SpawnerAudit.ScriptChanged(
             editor,
             Parent as ModernSpawner,
-            hook == EntryScriptHook.Spawn ? nameof(ScriptKind.EntrySpawn) : nameof(ScriptKind.EntryDeath),
+            AuditName(hook),
             oldSource,
             source
         );
@@ -253,14 +272,26 @@ public partial class ModernSpawnerEntry : SpawnerEntry
         GetScript(hook);
     }
 
-    /// <summary>Copies both hook scripts and their editors from <paramref name="source" /> (dupe and clone).</summary>
+    /// <summary>Copies every hook script and its editor from <paramref name="source" /> (dupe and clone).</summary>
     internal void CopyScriptsFrom(ModernSpawnerEntry source)
     {
         OnSpawnScript = source._onSpawnScript;
         OnDespawnScript = source._onDespawnScript;
+        ConditionScript = source._conditionScript;
         OnSpawnScriptEditor = source._onSpawnScriptEditor;
         OnDeathScriptEditor = source._onDeathScriptEditor;
+        ConditionScriptEditor = source._conditionScriptEditor;
     }
+
+    // The script kind's name, as the audit log has always written it.
+    private static string AuditName(EntryScriptHook hook) =>
+        hook switch
+        {
+            EntryScriptHook.Spawn     => nameof(ScriptKind.EntrySpawn),
+            EntryScriptHook.Death     => nameof(ScriptKind.EntryDeath),
+            EntryScriptHook.Condition => nameof(ScriptKind.EntryCondition),
+            _                         => throw new ArgumentOutOfRangeException(nameof(hook))
+        };
 
     private void StoreScript(EntryScriptHook hook, string source, string editor)
     {
@@ -276,6 +307,12 @@ public partial class ModernSpawnerEntry : SpawnerEntry
                 {
                     OnDespawnScript = source;
                     OnDeathScriptEditor = editor;
+                    break;
+                }
+            case EntryScriptHook.Condition:
+                {
+                    ConditionScript = source;
+                    ConditionScriptEditor = editor;
                     break;
                 }
             default:
