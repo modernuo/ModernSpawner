@@ -224,6 +224,7 @@ public sealed class ScriptPropertyPath
             throw Error($"'{Display}' cannot be written");
         }
 
+        SpawnerAudit.ResetLinks();
         var owner = WalkToOwner(chain, root);
 
         if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
@@ -235,7 +236,7 @@ public sealed class ScriptPropertyPath
 
         if (frame != null)
         {
-            var subject = owner as Mobile is { Player: true } player ? player : root as IEntity;
+            var subject = SpawnerAudit.PickWriteSubject(root, owner);
             if (SpawnerAudit.ShouldLog("set", subject))
             {
                 SpawnerAudit.Action(frame, "set", subject, $"{Display} = {value}");
@@ -636,6 +637,10 @@ public sealed class ScriptPropertyPath
             var result = Expression.Parameter(typeof(object).MakeByRefType(), "owner");
             var exit = Expression.Label(typeof(WalkResult), "exit");
             var outranks = typeof(ScriptAccessGuard).GetMethod(nameof(ScriptAccessGuard.Outranks))!;
+            var noteLink = typeof(SpawnerAudit).GetMethod(
+                nameof(SpawnerAudit.NoteLink),
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic
+            )!;
             var variables = new List<ParameterExpression>();
             var body = new List<Expression>();
 
@@ -658,6 +663,7 @@ public sealed class ScriptPropertyPath
                         Expression.Return(exit, Expression.Constant(WalkResult.Outranks))
                     )
                 );
+                body.Add(Expression.Call(noteLink, Expression.Convert(link, typeof(object))));
                 current = link;
             }
 

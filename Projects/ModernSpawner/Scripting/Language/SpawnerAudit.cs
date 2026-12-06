@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using System.IO;
 using Server.Commands;
+using Server.Text;
 
 namespace Server.Engines.ModernSpawner.Scripting.Language;
 
@@ -22,7 +24,7 @@ public static class SpawnerAudit
     {
         WriteAuthoring(
             editor,
-            $"{Describe(editor)} changed script '{hook}' of spawner {SerialText(spawner)}: old='{Escape(oldSource)}' new='{Escape(newSource)}'"
+            $"{Describe(editor)} changed script '{Escape(hook)}' of spawner {SerialText(spawner)}: old='{Escape(oldSource)}' new='{Escape(newSource)}'"
         );
     }
 
@@ -51,7 +53,7 @@ public static class SpawnerAudit
         action switch
         {
             "delete"                                      => true,
-            "give" or "add" or "equip" or "take" or "set" => TouchesPlayer(subject),
+            "give" or "add" or "equip" or "take" or "set" or "say" or "freeze" => TouchesPlayer(subject),
             _                                             => false
         };
 
@@ -64,8 +66,41 @@ public static class SpawnerAudit
         }
 
         WriteRuntime(
-            $"script {action}: spawner {SerialText(frame.Spawner)} hook {frame.Kind} editor {LastEditor(frame)} subject {SubjectText(subject)}: {detail}"
+            $"script {action}: spawner {SerialText(frame.Spawner)} hook {frame.Kind} editor {LastEditor(frame)} subject {SubjectText(subject)}: {Escape(detail)}"
         );
+    }
+
+    private static IEntity _linkPlayer;
+
+    internal static void ResetLinks() => _linkPlayer = null;
+
+    /// <summary>Called by the compiled write walk for each object it passes through.</summary>
+    internal static void NoteLink(object link)
+    {
+        if (_linkPlayer == null && link is IEntity entity && TouchesPlayer(entity))
+        {
+            _linkPlayer = entity;
+        }
+    }
+
+    /// <summary>
+    /// The subject of a property-write line: the leaf owner, the root or any object the walk passed through,
+    /// whichever touches a player (in that order); otherwise the root.
+    /// </summary>
+    internal static IEntity PickWriteSubject(object root, object owner)
+    {
+        if (owner is IEntity ownerEntity && TouchesPlayer(ownerEntity))
+        {
+            return ownerEntity;
+        }
+
+        var rootEntity = root as IEntity;
+        if (rootEntity != null && TouchesPlayer(rootEntity))
+        {
+            return rootEntity;
+        }
+
+        return _linkPlayer ?? rootEntity;
     }
 
     /// <summary>A player, or an item held (at any depth) by a player.</summary>
@@ -86,15 +121,72 @@ public static class SpawnerAudit
         subject switch
         {
             null      => "none",
-            Mobile m  => $"{m.Serial} ({m.Name})",
+            Mobile m  => $"{m.Serial} ({Escape(m.Name)})",
             _         => $"{subject.Serial} ({subject.GetType().Name})"
         };
 
     private static string Describe(Mobile editor) =>
         editor == null ? UnknownEditor : $"{CommandLogging.Format(editor)}";
 
-    private static string Escape(string text) =>
-        text == null ? "" : text.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
+    /// <summary>
+    /// Makes script-controlled text safe inside one log line: backslash, the single quote and every control
+    /// character are escaped, so a value can neither end the line nor fake a delimiter. Applied centrally to every
+    /// free-text value, so no caller can forget it.
+    /// </summary>
+    internal static string Escape(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return "";
+        }
+
+        var needs = false;
+        foreach (var c in text)
+        {
+            if (NeedsEscape(c))
+            {
+                needs = true;
+                break;
+            }
+        }
+
+        if (!needs)
+        {
+            return text;
+        }
+
+        using var sb = ValueStringBuilder.Create(text.Length + 16);
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+                case '\\': { sb.Append("\\\\"); break; }
+                case '\'': { sb.Append("\\'"); break; }
+                case '\n': { sb.Append("\\n"); break; }
+                case '\r': { sb.Append("\\r"); break; }
+                case '\t': { sb.Append("\\t"); break; }
+                default:
+                    {
+                        if (NeedsEscape(c))
+                        {
+                            sb.Append("\\u");
+                            sb.Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            sb.Append(c);
+                        }
+
+                        break;
+                    }
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool NeedsEscape(char c) =>
+        c < ' ' || c is '\\' or '\'' or '\u007f' or '\u0085' or '\u2028' or '\u2029';
 
     private static void WriteAuthoring(Mobile editor, string text)
     {

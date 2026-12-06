@@ -14,6 +14,8 @@ public sealed class SpawnerAuditTests : IDisposable
 {
     private static readonly Point3D Home = new(1500, 1500, 0);
 
+    private static readonly string Bs = ((char)92).ToString();
+
     private readonly ModernSpawner _spawner;
     private readonly List<IEntity> _created = [];
     private readonly List<string> _lines = [];
@@ -172,8 +174,75 @@ public sealed class SpawnerAuditTests : IDisposable
         var line = Assert.Single(_lines);
         Assert.DoesNotContain('\n', line);
         Assert.Contains("give(a)\\nadd(b)", line);
-        Assert.Contains("give(c)\\nadd(d)", line);
+        Assert.Contains("give(c)\\r\\nadd(d)", line);
         Assert.Contains(_spawner.Serial.ToString(), line);
         Assert.Contains("EntrySpawn", line);
+    }
+
+    [Fact]
+    public void Say_OnPlayer_IsLogged_AndForgedNewlineStaysOneLine()
+    {
+        var player = NewPlayer();
+
+        Run("say(trigMob, \"x" + Bs + "nFAKE: line\")", player);
+
+        var line = Assert.Single(_lines);
+        Assert.StartsWith("script say:", line);
+        Assert.DoesNotContain('\n', line);
+        Assert.DoesNotContain('\r', line);
+        Assert.Contains("x" + Bs + "nFAKE", line);
+    }
+
+    [Fact]
+    public void Freeze_OnPlayer_IsLogged()
+    {
+        var player = NewPlayer();
+
+        Run("freeze(trigMob, 1)", player);
+
+        var line = Assert.Single(_lines);
+        Assert.StartsWith("script freeze:", line);
+        Assert.Contains(player.Serial.ToString(), line);
+    }
+
+    [Fact]
+    public void Msg_OnPlayer_NotLogged_ByDefault()
+    {
+        var player = NewPlayer();
+
+        Run("msg(\"hello\")", player);
+
+        Assert.Empty(_lines);
+    }
+
+    [Fact]
+    public void PropertyWrite_OnItemHeldByPlayer_ThroughLink_IsLogged()
+    {
+        var player = NewPlayer();
+        var creature = NewCreature();
+        creature.Controlled = true;
+        creature.ControlMaster = player;
+
+        Run("target.ControlMaster.Backpack.Hue = 5", null, creature);
+
+        var line = Assert.Single(_lines);
+        Assert.StartsWith("script set:", line);
+        Assert.Contains("Hue", line);
+    }
+
+    [Fact]
+    public void Escape_HandlesQuotesBackslashesAndControlCharacters()
+    {
+        Assert.Equal("a" + Bs + "'b" + Bs + Bs + "c" + Bs + "r" + Bs + "n" + Bs + "u0001", SpawnerAudit.Escape("a'b" + Bs + "c" + (char)13 + (char)10 + (char)1));
+    }
+
+    [Fact]
+    public void ScriptChanged_QuoteAndNewline_StaysOneUnambiguousLine()
+    {
+        SpawnerAudit.ScriptChanged(null, _spawner, "EntrySpawn", "a' new='x" + (char)10 + "b", "ok");
+
+        var line = Assert.Single(_lines);
+        Assert.DoesNotContain('\n', line);
+        Assert.Contains("old='a" + Bs + "' new=" + Bs + "'x" + Bs + "nb' new='ok'", line);
     }
 }
