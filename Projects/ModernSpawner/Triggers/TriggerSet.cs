@@ -44,6 +44,12 @@ public sealed class TriggerSet
     public int GateCount { get; private set; }
 
     /// <summary>
+    /// Whether a gate reads the clock at the spawner's position (a game-time window), so a move along X
+    /// has to re-register it. Wall-clock windows and event triggers do not depend on where it stands.
+    /// </summary>
+    public bool HasGameTimeGate { get; private set; }
+
+    /// <summary>
     /// Files a parsed trigger under its class and advances the event/gate counts the tick guards read.
     /// Null - a malformed definition the factory rejected - is ignored and counts for neither.
     /// </summary>
@@ -85,6 +91,11 @@ public sealed class TriggerSet
         {
             Gates.Add(trigger);
             GateCount++;
+
+            if (trigger is GameTimeWindowTrigger)
+            {
+                HasGameTimeGate = true;
+            }
         }
         else
         {
@@ -103,6 +114,7 @@ public sealed class TriggerSet
         Gates.Clear();
         EventCount = 0;
         GateCount = 0;
+        HasGameTimeGate = false;
         SkillMap = null;
     }
 }

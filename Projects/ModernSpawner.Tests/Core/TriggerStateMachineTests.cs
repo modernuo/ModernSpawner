@@ -915,6 +915,73 @@ public class TriggerStateMachineTests
         }
     }
 
+    [Fact]
+    public void A3_SameMapMoveAcrossAClockBucket_ReregistersAGameTimeGate()
+    {
+        var spawner = Place(3, "game_time_window:0:24");
+        try
+        {
+            var before = TriggerSystem.Instance.GetSet(spawner);
+
+            // Clock.GetTime adds X / 16 minutes, so 1500 (bucket 93) and 1600 (bucket 100) read local
+            // times seven game minutes apart on the same map.
+            spawner.MoveToWorld(new Point3D(1600, 1500, 0), Map.Felucca);
+
+            var after = TriggerSystem.Instance.GetSet(spawner);
+            Assert.NotNull(after);
+            Assert.NotSame(before, after);
+            Assert.Equal(1, spawner.GateCount);
+            Assert.True(spawner.GateOpen);
+            Assert.Empty(spawner.Spawned);
+        }
+        finally
+        {
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void A3_SameMapMoveWithinAClockBucket_KeepsTheRegistration()
+    {
+        var spawner = Place(3, "game_time_window:0:24");
+        try
+        {
+            var before = TriggerSystem.Instance.GetSet(spawner);
+
+            // 1500 / 16 == 1503 / 16: the local clock reads the same, so there is nothing to recompute.
+            spawner.MoveToWorld(new Point3D(1503, 1520, 0), Map.Felucca);
+
+            Assert.Same(before, TriggerSystem.Instance.GetSet(spawner));
+        }
+        finally
+        {
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void A3_SameMapMove_WithoutAGameTimeGate_KeepsTheRegistration()
+    {
+        var spawner = Place(3, Proximity, OpenWindow);
+        try
+        {
+            var before = TriggerSystem.Instance.GetSet(spawner);
+
+            // Proximity follows the item itself and a wall-clock window reads no position, so a move
+            // re-registers nothing however far it goes.
+            spawner.MoveToWorld(new Point3D(1600, 1500, 0), Map.Felucca);
+
+            Assert.Same(before, TriggerSystem.Instance.GetSet(spawner));
+        }
+        finally
+        {
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
     #endregion
 
     #region L1 - world load

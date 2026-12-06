@@ -731,7 +731,8 @@ public partial class ModernSpawner : Spawner
     /// <para>
     /// Registration does not follow <see cref="BaseSpawner.Running"/> (A1/A2), so starting and stopping
     /// a spawner do not come through here. What does: the <see cref="TriggerActivated"/> setter, the
-    /// three definition-list wrappers, a map change on an already registered spawner, the deferred load
+    /// three definition-list wrappers, a map change on an already registered spawner, a same-map move
+    /// that shifts a game-time gate's local clock, the deferred load
     /// hook, and every construction path that hands back a spawner with definitions already set -
     /// dupe, DTO import, both JSON importers, the XmlSpawner importer and the migrator.
     /// </para>
@@ -1443,6 +1444,30 @@ public partial class ModernSpawner : Spawner
         // Skill dispatch keeps a candidate list per map, so a registered spawner has to move between
         // those lists rather than be found by a registry scan.
         TriggerSystem.Instance.OnSpawnerMapChanged(this);
+    }
+
+    /// <summary>
+    /// Called when the spawner moves. A game-time gate reads <c>Clock.GetTime</c> at the spawner's
+    /// position, which adds <c>X / 16</c> minutes, so a move on the same map that changes that bucket
+    /// shifts the local clock and the gate has to recompute its window, as a map change does (A3).
+    /// </summary>
+    /// <param name="oldLocation">Where the spawner stood before the move.</param>
+    public override void OnLocationChange(Point3D oldLocation)
+    {
+        base.OnLocationChange(oldLocation);
+
+        // Same guard as OnMapChange: a world load positions the spawner before the deferred restore
+        // registers it. Most moves stay inside the bucket or carry no game-time gate, and those cost
+        // one division and a dictionary lookup.
+        if (_registrationGeneration == 0 || oldLocation.X / 16 == X / 16)
+        {
+            return;
+        }
+
+        if (TriggerSystem.Instance.GetSet(this) is { HasGameTimeGate: true })
+        {
+            EnsureTriggersActive();
+        }
     }
 
     public override void OnDoubleClick(Mobile from)
