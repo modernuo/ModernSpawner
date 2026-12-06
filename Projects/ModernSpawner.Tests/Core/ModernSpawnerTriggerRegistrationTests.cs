@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Xml;
-using Server.Engines.ModernSpawner.Migration;
+using Server.Engines.ModernSpawner.Serialization;
 using Server.Engines.ModernSpawner.Triggers;
 using Xunit;
 
@@ -137,34 +138,24 @@ public class ModernSpawnerTriggerRegistrationTests
         Assert.False(TriggerSystem.Instance.IsRegistered(spawner));
     }
 
-    private static XmlNode ParseNode(string xml)
+    // The real <Spawns><Points> layout, one element per spawner. IsRunning defaults to False; every test
+    // deletes its spawner.
+    private static XmlElement Point(string extra, string isRunning)
     {
         var doc = new XmlDocument();
-        doc.LoadXml(xml);
+        doc.LoadXml(
+            "<Points><Name>RegistrationTest</Name><Map>Felucca</Map><CentreX>1500</CentreX><CentreY>1500</CentreY>" +
+            $"<CentreZ>0</CentreZ><IsRunning>{isRunning}</IsRunning>{extra}</Points>");
         return doc.DocumentElement;
     }
 
-    // ProximityRange is the attribute ParseXmlSpawnerNode maps to a proximity trigger definition plus
-    // TriggerActivated = true, so this form exercises trigger (de)registration alongside Running.
-    private static string XmlSpawnerNode(string running)
-    {
-        var runningAttribute = running != null ? $" Running=\"{running}\"" : string.Empty;
-        return "<XmlSpawner X=\"1500\" Y=\"1500\" Z=\"0\" Map=\"Felucca\"" + runningAttribute +
-               " ProximityRange=\"8\"><SpawnObjects><Object Type=\"Rabbit\" MaxCount=\"1\" /></SpawnObjects></XmlSpawner>";
-    }
-
-    // The SpawnPoint form has no trigger-mapped attribute, so these tests assert Running only.
-    private static string SpawnPointNode(string running)
-    {
-        var runningAttribute = running != null ? $" Running=\"{running}\"" : string.Empty;
-        return "<SpawnPoint X=\"1500\" Y=\"1500\" Z=\"0\" Map=\"Felucca\"" + runningAttribute +
-               " Creatures=\"Rabbit\" />";
-    }
+    private static ModernSpawner Import(string extra = "", List<string> notes = null, string isRunning = "False") =>
+        XmlSpawnerImporter.ImportXmlSpawnerPoint(Point(extra, isRunning), notes ?? []);
 
     [Fact]
-    public void Migrator_RunningFalse_ProducesStoppedSpawnerWithNoRegisteredTriggers()
+    public void Importer_IsRunningFalse_ProducesStoppedSpawnerThatStillListens()
     {
-        var stopped = XmlSpawnerMigrator.ParseXmlSpawnerNode(ParseNode(XmlSpawnerNode("false")));
+        var stopped = Import("<ProximityRange>8</ProximityRange>");
         Assert.False(stopped.Running);
 
         // A1/A2: registration follows TriggerActivated, not Running, so an imported spawner that
@@ -173,25 +164,10 @@ public class ModernSpawnerTriggerRegistrationTests
         Assert.True(TriggerSystem.Instance.IsRegistered(stopped));
         stopped.Delete();
 
-        // Running="true" (the same construction path) must still register and run, so the fix for the
-        // false case did not just make everything stop.
-        var running = XmlSpawnerMigrator.ParseXmlSpawnerNode(ParseNode(XmlSpawnerNode("true")));
+        // IsRunning=True must still register and run, so the stop path did not just stop everything.
+        var running = Import("<ProximityRange>8</ProximityRange>", isRunning: "True");
         Assert.True(running.Running);
         Assert.True(TriggerSystem.Instance.IsRegistered(running));
-        running.Delete();
-    }
-
-    [Fact]
-    public void SpawnPointMigrator_RunningFalse_ProducesStoppedSpawner()
-    {
-        var stopped = XmlSpawnerMigrator.ParseSpawnPointNode(ParseNode(SpawnPointNode("false")));
-        Assert.False(stopped.Running);
-        stopped.Delete();
-
-        // Running absent defaults to true - the historical "always start" behavior for a form that had
-        // no Running attribute before this fix.
-        var running = XmlSpawnerMigrator.ParseSpawnPointNode(ParseNode(SpawnPointNode(null)));
-        Assert.True(running.Running);
         running.Delete();
     }
 
@@ -201,10 +177,9 @@ public class ModernSpawnerTriggerRegistrationTests
     [InlineData("Magery-,50,90", "skill:Magery-:8:50-90:False:5")]
     // An absent min is 0, the reading XmlSpawner itself gave "SkillName,,max".
     [InlineData("Magery,,90", "skill:Magery:8:0-90:False:5")]
-    public void Migrator_MapsSkillTriggerAttribute(string xml, string expected)
+    public void Importer_MapsSkillTrigger(string xml, string expected)
     {
-        var node = ParseNode($"<Point X=\"1500\" Y=\"1500\" Z=\"0\" Map=\"Felucca\" Running=\"false\" ProximityRange=\"8\" SkillTrigger=\"{xml}\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import($"<ProximityRange>8</ProximityRange><SkillTrigger>{xml}</SkillTrigger>");
         try
         {
             Assert.Contains(spawner.TriggerDefinitions, d => d.Text == expected);
@@ -217,21 +192,17 @@ public class ModernSpawnerTriggerRegistrationTests
 
     [Theory]
     // An unknown skill name, and a window whose max is below its min: both are logged and dropped, so no
-    // skill definition reaches the spawner. TriggerActivated still comes from ProximityRange on the node,
-    // which proves the rejected attribute neither set it nor cleared it.
+    // skill definition reaches the spawner. TriggerActivated still comes from ProximityRange, which
+    // proves the rejected element neither set it nor cleared it.
     [InlineData("NotASkill")]
     [InlineData("99")]
     [InlineData("Magery,90,50")]
-    public void Migrator_RejectsMalformedSkillTriggerAttribute(string xml)
+    public void Importer_RejectsMalformedSkillTrigger(string xml)
     {
-        var node = ParseNode($"<Point X=\"1500\" Y=\"1500\" Z=\"0\" Map=\"Felucca\" Running=\"false\" ProximityRange=\"8\" SkillTrigger=\"{xml}\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import($"<ProximityRange>8</ProximityRange><SkillTrigger>{xml}</SkillTrigger>");
         try
         {
             Assert.DoesNotContain(spawner.TriggerDefinitions, d => d.Text.StartsWith("skill:", StringComparison.Ordinal));
-
-            // The proximity definition from the same node is untouched, so this is a targeted rejection
-            // rather than the whole trigger block being lost.
             Assert.Contains(spawner.TriggerDefinitions, d => d.Text == "proximity:8:true:false:5:0");
             Assert.True(spawner.TriggerActivated);
         }
@@ -241,16 +212,10 @@ public class ModernSpawnerTriggerRegistrationTests
         }
     }
 
-    // --- Task 4: refractory, SpawnOnTrigger, conjunctive proximity+speech+property, IsGroup and TOD ---
-
-    private static string BasePointAttributes =>
-        "X=\"1500\" Y=\"1500\" Z=\"0\" Map=\"Felucca\" Running=\"false\"";
-
     [Fact]
-    public void Migrator_MapsMinMaxRefractoryAttributes_AsMinutes()
+    public void Importer_MapsMinMaxRefractory_AsMinutes()
     {
-        var node = ParseNode($"<Point {BasePointAttributes} MinRefractory=\"2\" MaxRefractory=\"5\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<MinRefractory>2</MinRefractory><MaxRefractory>5</MaxRefractory>");
         try
         {
             Assert.Equal(TimeSpan.FromMinutes(2), spawner.RefractoryMin);
@@ -263,13 +228,10 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_InvertedRefractoryRange_IsClampedAndNoted()
+    public void Importer_InvertedRefractoryRange_IsClampedAndNoted()
     {
-        // A source file with max below min: the lockout becomes the fixed minimum, and the operator
-        // is told rather than left to wonder why the range they wrote is not the one they got.
-        var node = ParseNode($"<Point {BasePointAttributes} MinRefractory=\"5\" MaxRefractory=\"2\" />");
         var notes = new List<string>();
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node, notes);
+        var spawner = Import("<MinRefractory>5</MinRefractory><MaxRefractory>2</MaxRefractory>", notes);
         try
         {
             Assert.Equal(TimeSpan.FromMinutes(5), spawner.RefractoryMin);
@@ -283,11 +245,9 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_SpawnOnTriggerAbsent_IsRunNowOrDrop()
+    public void Importer_SpawnOnTriggerAbsent_IsRunNowOrDrop()
     {
-        // Default (and SpawnOnTrigger="True") reproduce XmlSpawner: no queue, no mode:tick suffix.
-        var node = ParseNode($"<Point {BasePointAttributes} ProximityRange=\"8\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<ProximityRange>8</ProximityRange>");
         try
         {
             Assert.Equal(0, spawner.MaxPendingCycles);
@@ -300,10 +260,9 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_SpawnOnTriggerFalse_DefersToNextTickWithOneSlot()
+    public void Importer_SpawnOnTriggerFalse_DefersToNextTickWithOneSlot()
     {
-        var node = ParseNode($"<Point {BasePointAttributes} ProximityRange=\"8\" SpawnOnTrigger=\"False\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<ProximityRange>8</ProximityRange><SpawnOnTrigger>False</SpawnOnTrigger>");
         try
         {
             Assert.Equal(1, spawner.MaxPendingCycles);
@@ -316,14 +275,11 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_ProximityAndSpeech_CollapseIntoOneConjunctiveSpeechTrigger()
+    public void Importer_ProximityAndSpeech_CollapseIntoOneConjunctiveSpeechTrigger()
     {
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} ProximityRange=\"12\" SpeechTrigger=\"open\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<ProximityRange>12</ProximityRange><SpeechTrigger>open</SpeechTrigger>");
         try
         {
-            // One speech trigger carrying the proximity range - not a separate proximity trigger too.
             Assert.DoesNotContain(spawner.TriggerDefinitions, d => d.Text.StartsWith("proximity:", StringComparison.Ordinal));
             var speech = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("speech:", StringComparison.Ordinal));
             var parsed = SpeechTrigger.Parse(speech.Text);
@@ -337,11 +293,10 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_ProximitySpeechAndPlayerProperty_AttachesWhenExpression()
+    public void Importer_ProximitySpeechAndPlayerProperty_AttachesWhenExpression()
     {
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} ProximityRange=\"12\" SpeechTrigger=\"open\" PlayerPropertyName=\"Karma&gt;0\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import(
+            "<ProximityRange>12</ProximityRange><SpeechTrigger>open</SpeechTrigger><PlayerPropertyName>Karma&gt;0</PlayerPropertyName>");
         try
         {
             var speech = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("speech:", StringComparison.Ordinal));
@@ -354,10 +309,9 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_PlayerPropertyNameAlone_AttachesWhenToAProximityTrigger()
+    public void Importer_PlayerPropertyNameAlone_AttachesWhenToAProximityTrigger()
     {
-        var node = ParseNode($"<Point {BasePointAttributes} PlayerPropertyName=\"Karma&gt;0\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<PlayerPropertyName>Karma&gt;0</PlayerPropertyName>");
         try
         {
             var proximity = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("proximity:", StringComparison.Ordinal));
@@ -371,12 +325,11 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_UnrepresentablePlayerProperty_EmitsTriggerWithoutWhenAndAddsNote()
+    public void Importer_UnrepresentablePlayerProperty_EmitsTriggerWithoutWhenAndAddsNote()
     {
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} ProximityRange=\"8\" PlayerPropertyName=\"GETONTHIS,Karma&gt;0\" />");
         var notes = new List<string>();
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node, notes);
+        var spawner = Import(
+            "<ProximityRange>8</ProximityRange><PlayerPropertyName>GETONTHIS,Karma&gt;0</PlayerPropertyName>", notes);
         try
         {
             var proximity = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("proximity:", StringComparison.Ordinal));
@@ -389,16 +342,15 @@ public class ModernSpawnerTriggerRegistrationTests
         }
     }
 
-    // Fix round 1: mode:tick must precede when: in the emitted definition text - TriggerTokens.Strip
-    // treats when: as consuming everything after it, so a token appended past it is swallowed into the
-    // expression source and never parses, silently dropping the deferral and leaving the when: dead.
+    // mode:tick must precede when: in the emitted definition text - TriggerTokens.Strip treats when: as
+    // consuming everything after it, so a token appended past it is swallowed into the expression source.
 
     [Fact]
-    public void Migrator_SpawnOnTriggerFalseWithPlayerPropertyAndSpeech_ParsesModeTickWithACompilingWhen()
+    public void Importer_SpawnOnTriggerFalseWithPlayerPropertyAndSpeech_ParsesModeTickWithACompilingWhen()
     {
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} ProximityRange=\"12\" SpeechTrigger=\"open\" PlayerPropertyName=\"Karma&gt;0\" SpawnOnTrigger=\"False\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import(
+            "<ProximityRange>12</ProximityRange><SpeechTrigger>open</SpeechTrigger>" +
+            "<PlayerPropertyName>Karma&gt;0</PlayerPropertyName><SpawnOnTrigger>False</SpawnOnTrigger>");
         try
         {
             var speech = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("speech:", StringComparison.Ordinal));
@@ -414,11 +366,9 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_SpawnOnTriggerFalseWithPlayerPropertyAlone_ParsesModeTickWithACompilingWhen()
+    public void Importer_SpawnOnTriggerFalseWithPlayerPropertyAlone_ParsesModeTickWithACompilingWhen()
     {
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} PlayerPropertyName=\"Karma&gt;0\" SpawnOnTrigger=\"False\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<PlayerPropertyName>Karma&gt;0</PlayerPropertyName><SpawnOnTrigger>False</SpawnOnTrigger>");
         try
         {
             var proximity = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("proximity:", StringComparison.Ordinal));
@@ -434,12 +384,13 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_SpawnOnTriggerFalseWithUnrepresentablePlayerPropertyAndSpeech_ParsesModeTickWithNoWhen()
+    public void Importer_SpawnOnTriggerFalseWithUnrepresentablePlayerPropertyAndSpeech_ParsesModeTickWithNoWhen()
     {
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} ProximityRange=\"8\" SpeechTrigger=\"open\" PlayerPropertyName=\"GETONTHIS,Karma&gt;0\" SpawnOnTrigger=\"False\" />");
         var notes = new List<string>();
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node, notes);
+        var spawner = Import(
+            "<ProximityRange>8</ProximityRange><SpeechTrigger>open</SpeechTrigger>" +
+            "<PlayerPropertyName>GETONTHIS,Karma&gt;0</PlayerPropertyName><SpawnOnTrigger>False</SpawnOnTrigger>",
+            notes);
         try
         {
             var speech = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("speech:", StringComparison.Ordinal));
@@ -458,10 +409,9 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_IsGroup_SetsBaseGroupOnly_NotAllEntriesCycleMode()
+    public void Importer_IsGroup_SetsBaseGroupOnly_NotAllEntriesCycleMode()
     {
-        var node = ParseNode($"<Point {BasePointAttributes} IsGroup=\"True\" />");
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node);
+        var spawner = Import("<IsGroup>True</IsGroup>");
         try
         {
             Assert.True(spawner.Group);
@@ -476,13 +426,11 @@ public class ModernSpawnerTriggerRegistrationTests
     [Theory]
     [InlineData("0", "wall_time_window:")] // Realtime
     [InlineData("1", "game_time_window:")] // Gametime
-    public void Migrator_MapsTodModeToTheMatchingGateAndAddsDespawnNote(string todMode, string expectedPrefix)
+    public void Importer_MapsTodModeToTheMatchingGateAndAddsDespawnNote(string todMode, string expectedPrefix)
     {
         // TODStart/TODEnd are TotalMinutes (dev-docs §2): 480 = 8:00, 1020 = 17:00.
-        var node = ParseNode(
-            $"<Point {BasePointAttributes} TODStart=\"480\" TODEnd=\"1020\" TODMode=\"{todMode}\" />");
         var notes = new List<string>();
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node, notes);
+        var spawner = Import($"<TODStart>480</TODStart><TODEnd>1020</TODEnd><TODMode>{todMode}</TODMode>", notes);
         try
         {
             Assert.Contains(spawner.TriggerDefinitions, d => d.Text.StartsWith(expectedPrefix, StringComparison.Ordinal));
@@ -495,11 +443,10 @@ public class ModernSpawnerTriggerRegistrationTests
     }
 
     [Fact]
-    public void Migrator_Duration_AddsReportNoteOnly()
+    public void Importer_Duration_AddsReportNoteOnly()
     {
-        var node = ParseNode($"<Point {BasePointAttributes} Duration=\"30\" />");
         var notes = new List<string>();
-        var spawner = XmlSpawnerMigrator.ParseXmlSpawnerNode(node, notes);
+        var spawner = Import("<Duration>30</Duration>", notes);
         try
         {
             Assert.Contains(notes, n => n.Contains("Duration") && n.Contains("D10"));
@@ -507,6 +454,44 @@ public class ModernSpawnerTriggerRegistrationTests
         finally
         {
             spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ImportXmlSpawnerPoint_SequentialSpawning_SetsSequentialAndStartSubgroup()
+    {
+        var spawner = Import("<SequentialSpawning>2</SequentialSpawning>");
+        try
+        {
+            Assert.Equal(SpawnCycleMode.Sequential, spawner.CycleMode);
+            Assert.Equal(2, spawner.CurrentSubgroup);
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ImportXmlSpawnerPoint_ParsesInvariant()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            var spawner = Import("<MinDelay>1.5</MinDelay><MaxDelay>2.5</MaxDelay>");
+            try
+            {
+                Assert.Equal(TimeSpan.FromSeconds(90), spawner.MinDelay);
+            }
+            finally
+            {
+                spawner.Delete();
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
         }
     }
 }

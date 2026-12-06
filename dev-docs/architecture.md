@@ -549,7 +549,7 @@ Every minimum level is a shard setting read through `ServerConfiguration.GetOrUp
 | `modernSpawner.access.editScripts` | GameMaster | Saving any script or condition |
 | `modernSpawner.access.scriptLevel` | GameMaster | What scripts may read, write and create |
 | `modernSpawner.access.attachBehavior` | GameMaster | Setting a spawner's behaviour (Tier 2) |
-| `modernSpawner.access.importExport` | Developer | The import and export commands and gumps (`ImportModernSpawners`, `ImportXmlAsModern`, `ExportModernSpawner`, `ImportXmlSpawners`); perf commands stay at Developer |
+| `modernSpawner.access.importExport` | Developer | The import and export commands and gumps (`ImportModernSpawners`, `ImportXmlSpawners`, `ExportModernSpawner`, `ImportXmlSpawners`); perf commands stay at Developer |
 | `modernSpawner.audit.logAllActions` | false | Logs every script action, not only those touching players |
 | `modernSpawner.audit.broadcastFailures` | true | Sends script failures to online staff at or above `open` (§6.7) |
 

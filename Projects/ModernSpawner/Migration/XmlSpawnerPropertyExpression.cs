@@ -7,9 +7,8 @@ namespace Server.Engines.ModernSpawner.Migration;
 /// Translates the XmlSpawner property-test grammar (<c>dev-docs/xmlspawner-migration.md</c> §5:
 /// <c>prop op value</c>, <c>~</c> for negation, <c>&amp;</c>/<c>|</c> for conjunction/disjunction) into a
 /// condition the script language compiles as <see cref="Scripting.Language.ScriptKind.TriggerWhen" />, for use as a
-/// trigger's <c>when:</c> condition. Shared by <see cref="XmlSpawnerMigrator" /> and
-/// <see cref="Serialization.XmlSpawnerImporter" /> so <c>PlayerPropertyName</c> maps identically on both
-/// ingestion paths.
+/// trigger's <c>when:</c> condition. Used by <see cref="Serialization.XmlSpawnerImporter" />, the one
+/// XmlSpawner ingestion path.
 /// </summary>
 /// <remarks>
 /// Only the subset needed to carry a simple property test survives: the property side of <c>prop op

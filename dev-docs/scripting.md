@@ -358,7 +358,7 @@ Access levels are shard settings in ModernUO's server configuration:
 | Setting | Default | Controls |
 |---|---|---|
 | `modernSpawner.access.open` | GameMaster | who may open a spawner's gumps (double-click); every gump response checks it again, so a demoted staff member's open gump stops working |
-| `modernSpawner.access.importExport` | Developer | who may use the import and export commands and gumps (`ImportModernSpawners`, `ImportXmlAsModern`, `ExportModernSpawner`, `ImportXmlSpawners`) |
+| `modernSpawner.access.importExport` | Developer | who may use the import and export commands and gumps (`ImportModernSpawners`, `ImportXmlSpawners`, `ExportModernSpawner`, `ImportXmlSpawners`) |
 | `modernSpawner.access.editScripts` | GameMaster | who may save a script or condition |
 | `modernSpawner.access.scriptLevel` | GameMaster | what scripts may read, write and create (§5.2) |
 | `modernSpawner.audit.logAllActions` | false | log every action, not only those touching players |

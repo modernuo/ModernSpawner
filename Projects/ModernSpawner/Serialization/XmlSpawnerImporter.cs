@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Xml;
 using Server.Engines.Events;
 using Server.Engines.ModernSpawner.Migration;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Logging;
 
 namespace Server.Engines.ModernSpawner.Serialization;
@@ -26,8 +28,10 @@ public static class XmlSpawnerImporter
     /// for anything the import approximated or dropped (a TOD window that no longer despawns on close, a
     /// <c>Duration</c> with no despawn timer to carry it, an untranslatable <c>PlayerPropertyName</c>,
     /// ...), the same mechanism <see cref="Errors"/> already uses rather than a second report type.
+    /// <paramref name="Stopped"/> counts spawners imported with <c>Running == false</c> because of
+    /// untranslated content (it stays 0 until script translation reports any).
     /// </summary>
-    public record ImportResult(int Imported, int Failed, List<string> Errors, List<string> Notes);
+    public record ImportResult(int Imported, int Failed, int Stopped, List<string> Errors, List<string> Notes);
 
     /// <summary>
     /// Imports XmlSpawners from an XML file and creates ModernSpawner instances.
@@ -37,7 +41,7 @@ public static class XmlSpawnerImporter
     {
         if (!File.Exists(filePath))
         {
-            return new ImportResult(0, 0, [$"File not found: {filePath}"], []);
+            return new ImportResult(0, 0, 0, [$"File not found: {filePath}"], []);
         }
 
         var doc = new XmlDocument();
@@ -47,7 +51,7 @@ public static class XmlSpawnerImporter
         }
         catch (Exception ex)
         {
-            return new ImportResult(0, 0, [$"Failed to load XML: {ex.Message}"], []);
+            return new ImportResult(0, 0, 0, [$"Failed to load XML: {ex.Message}"], []);
         }
 
         var errors = new List<string>();
@@ -91,7 +95,7 @@ public static class XmlSpawnerImporter
                 }
             }
 
-            return new ImportResult(imported, failed, errors, notes);
+            return new ImportResult(imported, failed, 0, errors, notes);
         }
 
         // Try Sno's export format (spawners/spawner)
@@ -125,10 +129,10 @@ public static class XmlSpawnerImporter
                 }
             }
 
-            return new ImportResult(imported, failed, errors, notes);
+            return new ImportResult(imported, failed, 0, errors, notes);
         }
 
-        return new ImportResult(0, 0, ["Unrecognized XML format. Expected <Spawns> or <spawners> root element."], []);
+        return new ImportResult(0, 0, 0, ["Unrecognized XML format. Expected <Spawns> or <spawners> root element."], []);
     }
 
     /// <summary>
@@ -136,12 +140,12 @@ public static class XmlSpawnerImporter
     /// </summary>
     /// <param name="point">The Point element.</param>
     /// <param name="notes">Receives one advisory line per approximated or dropped attribute.</param>
-    private static ModernSpawner ImportXmlSpawnerPoint(XmlElement point, List<string> notes)
+    internal static ModernSpawner ImportXmlSpawnerPoint(XmlElement point, List<string> notes)
     {
         // Parse location
-        var centreX = int.Parse(GetText(point["CentreX"], "0"));
-        var centreY = int.Parse(GetText(point["CentreY"], "0"));
-        var centreZ = int.Parse(GetText(point["CentreZ"], "0"));
+        var centreX = ParseInt(GetText(point["CentreX"], "0"));
+        var centreY = ParseInt(GetText(point["CentreY"], "0"));
+        var centreZ = ParseInt(GetText(point["CentreZ"], "0"));
         var location = new Point3D(centreX, centreY, centreZ);
 
         // Parse map
@@ -154,15 +158,15 @@ public static class XmlSpawnerImporter
         }
 
         // Parse spawn area
-        var x = int.Parse(GetText(point["X"], centreX.ToString()));
-        var y = int.Parse(GetText(point["Y"], centreY.ToString()));
-        var width = int.Parse(GetText(point["Width"], "0"));
-        var height = int.Parse(GetText(point["Height"], "0"));
-        var range = int.Parse(GetText(point["Range"], "4"));
+        var x = ParseInt(GetText(point["X"], centreX.ToString()));
+        var y = ParseInt(GetText(point["Y"], centreY.ToString()));
+        var width = ParseInt(GetText(point["Width"], "0"));
+        var height = ParseInt(GetText(point["Height"], "0"));
+        var range = ParseInt(GetText(point["Range"], "4"));
 
         // Parse timing
-        var minDelayMins = double.Parse(GetText(point["MinDelay"], "5"));
-        var maxDelayMins = double.Parse(GetText(point["MaxDelay"], "10"));
+        var minDelayMins = ParseDouble(GetText(point["MinDelay"], "5"));
+        var maxDelayMins = ParseDouble(GetText(point["MaxDelay"], "10"));
         var delayInSec = bool.Parse(GetText(point["DelayInSec"], "False"));
 
         TimeSpan minDelay, maxDelay;
@@ -179,22 +183,20 @@ public static class XmlSpawnerImporter
 
         // Parse other properties
         var name = GetText(point["Name"], "XmlSpawner Import");
-        var maxCount = int.Parse(GetText(point["MaxCount"], "1"));
-        var team = int.Parse(GetText(point["Team"], "0"));
+        var maxCount = ParseInt(GetText(point["MaxCount"], "1"));
+        var team = ParseInt(GetText(point["Team"], "0"));
         var isGroup = bool.Parse(GetText(point["IsGroup"], "False"));
         var isRunning = bool.Parse(GetText(point["IsRunning"], "True"));
-        var smartSpawning = bool.Parse(GetText(point["SmartSpawning"], "False"));
-        var sequentialSpawn = int.Parse(GetText(point["SequentialSpawn"], "-1"));
-        var holdSequence = bool.Parse(GetText(point["HoldSequence"], "False"));
+        var sequentialSpawn = ParseInt(GetText(point["SequentialSpawning"], "-1"));
 
         // Parse proximity/speech/property triggers
-        var proximityRange = int.Parse(GetText(point["ProximityRange"], "-1"));
+        var proximityRange = ParseInt(GetText(point["ProximityRange"], "-1"));
         var speechTrigger = GetText(point["SpeechTrigger"], null);
         var playerPropertyName = GetText(point["PlayerPropertyName"], null);
 
         // Refractory lockout: MinRefractory/MaxRefractory are minutes (dev-docs §2/§3).
-        var minRefractory = double.Parse(GetText(point["MinRefractory"], "0"));
-        var maxRefractory = double.Parse(GetText(point["MaxRefractory"], "0"));
+        var minRefractory = ParseDouble(GetText(point["MinRefractory"], "0"));
+        var maxRefractory = ParseDouble(GetText(point["MaxRefractory"], "0"));
 
         // SpawnOnTrigger=False defers the accepted event to the next tick (mode:tick) behind a one-slot
         // queue; SpawnOnTrigger=True or absent reproduces XmlSpawner's own run-now-or-drop semantics
@@ -203,11 +205,11 @@ public static class XmlSpawnerImporter
 
         // Parse time of day. TODStart/TODEnd are TotalMinutes; TODMode 0 = Realtime (wall clock), 1 =
         // Gametime (dev-docs §2/§3).
-        var todStart = double.Parse(GetText(point["TODStart"], "-1"));
-        var todEnd = double.Parse(GetText(point["TODEnd"], "-1"));
-        var todMode = int.Parse(GetText(point["TODMode"], "0"));
+        var todStart = ParseDouble(GetText(point["TODStart"], "-1"));
+        var todEnd = ParseDouble(GetText(point["TODEnd"], "-1"));
+        var todMode = ParseInt(GetText(point["TODMode"], "0"));
 
-        var duration = double.Parse(GetText(point["Duration"], "-1"));
+        var duration = ParseDouble(GetText(point["Duration"], "-1"));
 
         // IsGroup maps to base Group only, never to the AllEntries cycle mode (design §7); only
         // SequentialSpawn drives the cycle mode now.
@@ -221,11 +223,8 @@ public static class XmlSpawnerImporter
             MaxDelay = maxDelay,
             Team = team,
             Group = isGroup,
-            Running = isRunning,
-            UseSmartPositioning = smartSpawning,
             CycleMode = cycleMode,
             CurrentSubgroup = sequentialSpawn > 0 ? sequentialSpawn : 0,
-            HoldSequence = holdSequence,
             MaxPendingCycles = spawnOnTrigger ? 0 : 1
         };
 
@@ -233,6 +232,16 @@ public static class XmlSpawnerImporter
         {
             spawner.RefractoryMin = TimeSpan.FromMinutes(minRefractory);
             spawner.RefractoryMax = TimeSpan.FromMinutes(Math.Max(maxRefractory, minRefractory));
+
+            if (maxRefractory < minRefractory)
+            {
+                // An inverted range is a configuration mistake in the source file, not a shape this
+                // model has an answer for, so the lockout becomes the fixed minimum and the operator
+                // is told which spawner had it.
+                notes?.Add(
+                    $"Refractory max ({maxRefractory}m) was below min ({minRefractory}m); the lockout was clamped to a fixed {minRefractory}m."
+                );
+            }
         }
 
         spawner.MoveToWorld(location, map);
@@ -281,6 +290,17 @@ public static class XmlSpawnerImporter
             spawner.TriggerActivated = true;
         }
 
+        var skillTrigger = GetText(point["SkillTrigger"], null);
+        if (!string.IsNullOrWhiteSpace(skillTrigger))
+        {
+            var positional = MapSkillTrigger(skillTrigger, proximityRange < 0 ? DefaultTriggerRange : proximityRange);
+            if (positional != null)
+            {
+                spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, null, notes));
+                spawner.TriggerActivated = true;
+            }
+        }
+
         // Time-of-day gate. XmlSpawner despawned live spawns when the window closed; D2 keeps them
         // running, since per-spawn lifetimes are tracked separately under D10.
         if (todStart >= 0 || todEnd >= 0)
@@ -296,16 +316,19 @@ public static class XmlSpawnerImporter
             notes?.Add($"Duration ({duration} min) is a per-spawn lifetime; ModernSpawner has no entry despawn timer yet (D10) and the value was dropped.");
         }
 
-        // The spawner was constructed running, so OnStarted never ran for these definitions.
+        // The spawner is constructed running, so a file that says IsRunning=False has to stop it
+        // explicitly; Start()/Stop() only reach OnStarted/OnStopped when Running flips, so register (or
+        // unregister) the definitions explicitly afterwards.
+        if (!isRunning)
+        {
+            spawner.Stop();
+        }
+
         spawner.EnsureTriggersActive();
 
         return spawner;
     }
 
-    /// <summary>
-    /// Parses the Objects2 format used by XmlSpawner.
-    /// Format: TypeName:MX=maxcount:SB=subgroup:SP=probability:DN=mindelay:DX=maxdelay:OBJ=NextType...
-    /// </summary>
     /// <summary>
     /// Maps the legacy <c>SequentialSpawn</c> flag onto a <see cref="SpawnCycleMode"/>. Public so it can
     /// be used by other importers and exercised directly by unit tests.
@@ -319,6 +342,10 @@ public static class XmlSpawnerImporter
     public static SpawnCycleMode MapLegacyCycleMode(int sequentialSpawn) =>
         sequentialSpawn >= 0 ? SpawnCycleMode.Sequential : SpawnCycleMode.Random;
 
+    /// <summary>
+    /// Parses the Objects2 format used by XmlSpawner.
+    /// Format: TypeName:MX=maxcount:SB=subgroup:SP=probability:DN=mindelay:DX=maxdelay:OBJ=NextType...
+    /// </summary>
     private static void ParseObjects2(ModernSpawner spawner, string objects2, int defaultMaxCount)
     {
         // Split by :OBJ= to get individual entries
@@ -370,19 +397,19 @@ public static class XmlSpawnerImporter
             switch (key)
             {
                 case "MX": // MaxCount
-                    if (int.TryParse(value, out var mx))
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mx))
                     {
                         maxCount = mx;
                     }
                     break;
                 case "SB": // Subgroup
-                    if (int.TryParse(value, out var sb))
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sb))
                     {
                         subgroup = sb;
                     }
                     break;
                 case "SP": // Spawn probability (1 = 100%)
-                    if (double.TryParse(value, out var sp))
+                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var sp))
                     {
                         probability = (int)(sp * 100);
                         if (probability <= 0)
@@ -392,13 +419,13 @@ public static class XmlSpawnerImporter
                     }
                     break;
                 case "DN": // Min delay
-                    if (double.TryParse(value, out var dn) && dn > 0)
+                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dn) && dn > 0)
                     {
                         minDelay = TimeSpan.FromMinutes(dn);
                     }
                     break;
                 case "DX": // Max delay
-                    if (double.TryParse(value, out var dx) && dx > 0)
+                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dx) && dx > 0)
                     {
                         maxDelay = TimeSpan.FromMinutes(dx);
                     }
@@ -468,10 +495,10 @@ public static class XmlSpawnerImporter
     /// </summary>
     private static ModernSpawner ImportSnoSpawner(XmlElement node)
     {
-        var count = int.Parse(GetText(node["count"], "1"));
-        var homeRange = int.Parse(GetText(node["homerange"], "4"));
-        var walkingRange = int.Parse(GetText(node["walkingrange"], "-1"));
-        var team = int.Parse(GetText(node["team"], "0"));
+        var count = ParseInt(GetText(node["count"], "1"));
+        var homeRange = ParseInt(GetText(node["homerange"], "4"));
+        var walkingRange = ParseInt(GetText(node["walkingrange"], "-1"));
+        var team = ParseInt(GetText(node["team"], "0"));
         var group = bool.Parse(GetText(node["group"], "False"));
 
         var maxDelay = TimeSpan.Parse(GetText(node["maxdelay"], "10:00"));
@@ -533,6 +560,53 @@ public static class XmlSpawnerImporter
 
         return spawner;
     }
+
+    /// <summary>
+    /// XmlSpawner <c>SkillTrigger</c> is <c>SkillName[+|-][,min[,max]]</c>; the modern grammar keeps the
+    /// suffix and folds min/max into the value window. An absent or unparseable bound is dropped rather
+    /// than rejected, so <c>"Mining,,90"</c> is min 0 / max 90 - the same reading XmlSpawner gave it.
+    /// Returns null, after a warning, when the skill name is unknown or the window is inverted
+    /// (<c>max &lt; min</c>); the caller then adds no definition at all.
+    /// </summary>
+    internal static string MapSkillTrigger(string xml, int range)
+    {
+        var parts = xml.Split(',');
+        var name = parts[0].Trim();
+        var suffix = "";
+        if (name.EndsWith('+', StringComparison.Ordinal) || name.EndsWith('-', StringComparison.Ordinal))
+        {
+            suffix = name[^1..];
+            name = name[..^1];
+        }
+
+        // TryParse accepts any numeric string ("99") as a SkillName, so the value has to be checked
+        // against the enum as well.
+        if (!name.Equals("Any", StringComparison.OrdinalIgnoreCase) &&
+            (!Enum.TryParse<SkillName>(name, true, out var parsedSkill) || !Enum.IsDefined(parsedSkill)))
+        {
+            Logger.Warning("Skipping SkillTrigger with unknown skill name: {SkillName}", name);
+            return null;
+        }
+
+        var min = parts.Length > 1 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedMin) && parsedMin > 0 ? parsedMin : 0;
+        var max = parts.Length > 2 && double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedMax) && parsedMax > 0 ? parsedMax : -1;
+
+        // An inverted window can never match, and SkillTrigger.Parse rejects it too; drop the whole
+        // trigger down the same path as an unknown name rather than emitting a definition that dies later.
+        if (max >= 0 && max < min)
+        {
+            Logger.Warning("Skipping SkillTrigger with inverted value window: {SkillTrigger}", xml);
+            return null;
+        }
+
+        var window = max < 0 ? $"{min}" : $"{min}-{max}";
+        return $"skill:{name}{suffix}:{range}:{window}:False:5";
+    }
+
+    private static int ParseInt(string value) => int.Parse(value, NumberStyles.Integer, CultureInfo.InvariantCulture);
+
+    private static double ParseDouble(string value) =>
+        double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture);
 
     private static string GetText(XmlElement node, string defaultValue)
     {

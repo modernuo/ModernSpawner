@@ -8,7 +8,7 @@ namespace Server.Engines.ModernSpawner.Tests;
 
 /// <summary>
 /// Task 4: <see cref="XmlSpawnerImporter" />'s ServUO Points ingestion gains the same D2 mappings as
-/// <see cref="Server.Engines.ModernSpawner.Migration.XmlSpawnerMigrator" /> - refractory, SpawnOnTrigger,
+/// the retired Migrator - refractory, SpawnOnTrigger,
 /// the conjunctive proximity+speech+property trigger, IsGroup and time-of-day. This needs a resolvable
 /// <see cref="Map" />, so it runs against the real world in the sequential collection (see
 /// <see cref="XmlSpawnerImporterEntryDelayTests" />).
