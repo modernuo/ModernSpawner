@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Xml;
 using Server.Engines.Events;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Logging;
 
 namespace Server.Engines.ModernSpawner.Migration;
@@ -56,6 +57,7 @@ public static class XmlSpawnerMigrator
         var report = ImportFromFile(path);
 
         e.Mobile.SendMessage($"Import complete. Created: {report.Success}, Failed: {report.Failed}");
+        SpawnerAudit.ImportRan(e.Mobile, path, report.Success);
 
         foreach (var (spawnerName, note) in report.Notes)
         {

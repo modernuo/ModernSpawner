@@ -43,7 +43,7 @@ dotnet test Projects/ModernSpawner.Tests
 | `Projects/ModernSpawner.Tests/` | xunit tests |
 | `Projects/ModernSpawner.Benchmarks/` | BenchmarkDotNet, standalone |
 | `ModernUO/` | Submodule |
-| `dev-docs/` | Living docs: product spec, architecture, XmlSpawner migration requirements, ModernUO prerequisites |
+| `dev-docs/` | Living docs: product spec, architecture, scripting guide, XmlSpawner migration requirements, ModernUO prerequisites |
 | `docs/` | Gitignored working notes, reviews, and historical material |
 
 ## Using it on a shard

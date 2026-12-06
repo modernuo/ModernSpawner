@@ -1,0 +1,363 @@
+# Spawner scripting
+
+How staff write scripts for ModernSpawner: where they go, the language, what a script can see and do, and
+what happens when one fails. This is the author's guide; the design behind it is `architecture.md` §6.
+
+Scripting is Tier 1 of the D4 design and is built. Two pieces are still to come and are marked **(planned)**
+where they appear: multi-line script fields in the gumps and per-entry conditions (D4 PR 2), and C#
+behaviours for anything that reaches beyond one spawner (Tier 2).
+
+## 1. Where scripts run
+
+A spawner has six hooks, and each trigger can carry a `when:` condition.
+
+| Hook | Edited in | Runs |
+|---|---|---|
+| OnActivate | Scripts gump | when the spawner starts (`Running` becomes true) |
+| OnDeactivate | Scripts gump | when the spawner stops |
+| OnBeforeSpawn | Scripts gump | before each spawn cycle; `cancel()` vetoes the cycle |
+| OnAfterSpawn | Scripts gump | after each spawn cycle |
+| Entry OnSpawn | entry wizard | on each entity the entry spawns, right after it is placed |
+| Entry OnDespawn | entry wizard | when a creature the entry spawned dies |
+| Trigger `when:` | trigger definition | each time the trigger matches; false refuses the trigger |
+
+Every hook except `when:` is a **script**: a list of statements. A `when:` (and, when it lands, an entry
+condition) is a **condition**: one expression and nothing else, so it can be evaluated at no cost to the
+world. Conditions may not call actions or declare locals.
+
+`when:` is always the last token of a trigger definition and takes the rest of the line, colons included:
+
+```
+proximity:8:true:false:5:0:when:trigMob.Fame > 100
+speech:<base64 keyword>:true:false:4:true:30:when:trigMob.Karma < 0 and not isDay()
+```
+
+### Editing in the gumps
+
+Gump script fields are single-line and hold at most 239 characters, the most a client sends back for one
+field. Separate statements with spaces or `;`. When you save, the source is compiled; if it does not
+compile, the save is refused, the old script is kept, and you see the first error with its line and
+column. A script that cannot fit the field (one that arrived by import with line breaks or more than 239
+characters) is shown read-only, so pressing OK never rewrites it. Multi-line editing is **(planned)**.
+
+Saving a script needs `modernSpawner.access.editScripts` (GameMaster by default) and is always written to
+the audit log (§8).
+
+## 2. A first look
+
+```lua
+-- Entry OnSpawn: dress and toughen the spawned creature
+target.Name = randomName("male") .. " the Bandit"
+target.Hits = random(80, 120)
+if chance(0.1) then equip(target, "Longsword") end
+```
+
+```lua
+-- OnBeforeSpawn: only spawn at night and only if someone is around
+if isDay() or playersNearby(30) == 0 then cancel() end
+```
+
+```lua
+-- Entry OnDespawn: reward the killer
+if trigMob and trigMob.Player then give(trigMob, "Gold", "Amount 50") msg(trigMob, "You feel richer.") end
+```
+
+```
+-- Trigger condition: only red players set it off
+proximity:10:true:false:30:0:when:trigMob.Kills >= 5
+```
+
+## 3. The language
+
+A strict subset of Lua 5.x. If you know Lua, everything here behaves as Lua does; the differences are only
+what is missing.
+
+### 3.1 Statements
+
+| Statement | Example |
+|---|---|
+| Local variable | `local hits = random(50, 80)` |
+| Assignment to a local | `hits = hits + 10` |
+| Property write | `target.Hits = hits` |
+| Function or action call | `say(target, "Who goes there?")` |
+| `if` / `elseif` / `else` / `end` | `if x > 3 then ... elseif x > 1 then ... else ... end` |
+| `return` | ends the script; it must be the last statement of its block |
+
+- A variable must be declared with `local` before use; an undeclared name is a compile error. Locals live
+  for one run only and nothing carries over between runs. A script holds at most 32 locals.
+- Statements are separated by whitespace, newlines or an optional `;`.
+- Comments: `-- to end of line` and `--[[ block ]]`.
+- Not available yet (all valid Lua, so they can be added later): loops, `function`, tables, `%`, `//`, `#`,
+  multiple assignment, varargs, inline `if`.
+
+### 3.2 Values
+
+| Kind | Written as |
+|---|---|
+| number | `12`, `0.5`, `0x1F` |
+| boolean | `true`, `false` |
+| string | `"text"` or `'text'`, with Lua escapes `\n \t \\ \" \'` and `\ddd` |
+| nil | `nil` |
+| entity | a root (`target`, `trigMob`, …), a property that holds a mobile or item, or what `add`/`equip`/`give` return |
+| enum, `TimeSpan`, `Point3D` | read from properties; `minutes(n)` and `seconds(n)` make a `TimeSpan` |
+
+There is no way to turn a number or string into an entity: no lookup by serial and none by name. A script
+reaches only the objects its roots lead to.
+
+### 3.3 Operators
+
+From loosest to tightest:
+
+| Operators | Meaning |
+|---|---|
+| `or` | the first operand if it is truthy, else the second |
+| `and` | the first operand if it is falsy, else the second |
+| `==` `~=` `<` `<=` `>` `>=` | comparison (`!=` is accepted for `~=`) |
+| `..` | string join; numbers, booleans and enums print as text |
+| `+` `-` | arithmetic; `+` on strings is a compile error, use `..` |
+| `*` `/` | arithmetic; `/` is always floating point, so `x/0` is ±inf and `0/0` is nan |
+| `not` `-` | unary |
+
+Lua truthiness: only `nil` and `false` are false. `0` and `""` are true. Because `and`/`or` return an
+operand, `trigMob and trigMob.Karma < 0` is the safe way to read through a root that may be nil.
+
+Comparisons:
+
+- Numbers compare exactly.
+- Ordering (`<`, `>`, …) a `nil` is a runtime error.
+- An enum compares with a number by its underlying value, with a string by name ignoring case (`==`/`~=`
+  only), and with the same enum by value: `target.Body == 400`, `trigMob.AccessLevel == "Player"`.
+
+Expressions may nest at most 64 deep.
+
+### 3.4 Case
+
+Names, keywords, roots and functions are case-sensitive: `trigMob`, `playersNearby`, `if`. Property names
+are not: `target.hits` and `target.Hits` are the same property.
+
+## 4. Roots: what a script can see
+
+A root is a name that refers to an object in the world. Which roots exist depends on the hook.
+
+| Hook | `spawner` | `entry` | `target` | `trigMob` |
+|---|---|---|---|---|
+| OnActivate / OnDeactivate | this spawner | – | – | nil |
+| OnBeforeSpawn / OnAfterSpawn | this spawner | – | – | the mobile that caused the cycle, or nil |
+| Entry OnSpawn | this spawner | this entry | the spawned entity | the mobile that caused the cycle, or nil |
+| Entry OnDespawn | this spawner | this entry | the dying creature | the killer, or nil |
+| Trigger `when:` | this spawner | – | – | the mobile the trigger is testing |
+
+- Using a root the hook does not have (`target` in OnBeforeSpawn) is a compile error.
+- `trigMob` is nil when no mobile caused the cycle: a timed spawn, a manual spawn, a kill without a killer.
+  Guard it: `if trigMob then ... end`.
+- A deleted entity reads as nil. A player who logged out is not deleted and still reads normally.
+- Reading, writing or passing anything through a nil root stops the script (§7).
+
+## 5. Properties
+
+### 5.1 Reading and writing
+
+Write `root.Property` or a longer path, `trigMob.Backpack.TotalWeight`. Assignment writes the leaf:
+
+```lua
+target.Hue = 0x455
+target.Home = spawner
+```
+
+Paths bind when the script compiles, so a misspelled property on `spawner` or `entry` is a compile error.
+For `target` and `trigMob` the type is only known at run time, so a missing property is a runtime failure.
+
+### 5.2 What may be reached
+
+- **On `target`, `trigMob` and anything reached through them**, a property is visible only if it carries
+  `[CommandProperty]`, the same attribute `[props` uses. Reading needs its read level at or below the
+  script level; writing also needs its write level at or below it. A property without `[CommandProperty]`
+  cannot be reached at all.
+- **On the script's own `spawner` and `entry`**, a fixed list applies instead, so a script written at
+  GameMaster can still use its own spawner:
+
+  | Root | Read and write | Read only |
+  |---|---|---|
+  | `spawner` | `Notes`, `Running`, `HoldSequence` | `CurrentSubgroup`, `Count`, `HomeRange`, `Name` |
+  | `entry` | – | `Subgroup`, `SpawnedName`, `SpawnedMaxCount`, `MinDelay`, `MaxDelay` |
+
+- **Never writable**, at any level: `AccessLevel`, `Account`, `Serial`, `Deleted`, `Player`, in any segment
+  of the path. `Account` is also unreadable. The others can be read, so `when:trigMob.Player` and
+  `trigMob.AccessLevel == "Player"` work.
+- **Outranking.** A write refuses any object that outranks the script level: a mobile whose access level or
+  account level is higher, or an item held by such a mobile. The root, every object along the path and the
+  leaf's owner are all checked, as `[props` does.
+
+The script level is the shard setting `modernSpawner.access.scriptLevel` (GameMaster by default). It is the
+same for every script, whoever wrote it.
+
+### 5.3 Conversion on write
+
+A value is converted to the property's type, and a conversion that does not fit fails the script; it never
+writes a silent default.
+
+| Property type | Accepts |
+|---|---|
+| numeric | a number or boolean in range (a fraction into an integer property fails), or a decimal or `0x` hex string |
+| bool | a boolean, a number (non-zero is true), or `"true"`/`"false"` |
+| string | a string, number, boolean or nil |
+| enum | a defined number, or a name ignoring case (`"A, B"` for a flags enum) |
+| `TimeSpan` | seconds as a number, `minutes(n)`/`seconds(n)`, or a string such as `"00:05:00"` |
+| `Point3D` | `"x,y,z"`, or an entity, whose `Location` is used |
+| `Map` | a map name, an entity (its map), or nil |
+| mobile or item | an entity of a matching type, or nil |
+
+A value already of the property's type, such as a `TimeSpan` or `Point3D` read from another property, is
+written as it is.
+
+## 6. Functions and actions
+
+### 6.1 Functions
+
+Functions read the world and change nothing. They work in every hook, conditions included.
+
+| Function | Returns |
+|---|---|
+| `random(min, max)` | a whole number from min to max, inclusive |
+| `randomFrom(a, b, …)` | one argument picked at random; only that one is evaluated |
+| `chance(p)` | true with probability p (`chance(0.25)`) |
+| `min(a, b, …)`, `max(a, b, …)` | the smallest or largest |
+| `abs(x)`, `floor(x)`, `ceiling(x)`, `round(x)` | as named |
+| `length(s)`, `lower(s)`, `upper(s)` | string length and case |
+| `randomName(list)` | a random name from a ModernUO name list (`"male"`, `"female"`, …), or `""` |
+| `minutes(n)`, `seconds(n)` | a `TimeSpan` |
+| `gameHour()`, `gameMinute()` | the game time at the spawner, 0–23 and 0–59 |
+| `isDay()`, `isNight()` | game hour 06:00–19:59, and 20:00–05:59 |
+| `playersNearby([range])` | living, visible players within range of the spawner (default 20) |
+| `mobilesNearby([range])` | living mobiles within range of the spawner (default 20) |
+| `inRegion(name)` | whether the spawner's region, or a parent region, has a name containing `name` |
+| `hasItem(mobile, "Type")` | whether the mobile's backpack holds an item of the type |
+| `carries(mobile, "Type" [, "name"])` | whether the mobile wears or carries anywhere in its pack an item of the type, and of exactly that name when given |
+| `hasSkill(mobile, "Skill", value)` | whether the mobile's skill is at least the value (`hasSkill(trigMob, "Magery", 80)`) |
+
+Ranges above 64 tiles are clamped to 64 so no script scans a whole map. Type names are simple class names,
+matched ignoring case.
+
+### 6.2 Actions
+
+Actions change the world, so conditions may not call them. Every action is local: it acts on this spawner,
+its spawns, `trigMob`, or an object the script already holds. Nothing reaches another spawner by name
+(that is Tier 2, **planned**).
+
+**Spawner**
+
+| Action | Effect |
+|---|---|
+| `cancel()` | vetoes this spawn cycle; OnBeforeSpawn only |
+| `spawn([subgroup])` | spawns once now, as a manual spawn does, or one entry from the subgroup. `spawn()` with no subgroup is refused in OnBeforeSpawn and OnAfterSpawn, where it would spawn from inside its own cycle |
+| `despawn([subgroup])` | removes this spawner's spawns, all or one subgroup's |
+| `goto(subgroup)` | moves a sequential spawner to the subgroup; nothing in other cycle modes |
+| `activate()`, `deactivate()` | sets `Running` to true or false |
+
+**Items and mobiles**
+
+`props` is an optional string of `Name Value` pairs, the syntax of ModernUO's `[add`: `"Amount 50"`,
+`"Name \"a dusty key\" Hue 1150"`. The item type must be constructible at or below the script level.
+
+| Action | Effect |
+|---|---|
+| `add(container, "Type" [, props])` | creates the item in a container, or in a mobile's backpack; returns it |
+| `equip(mobile, "Type" [, props])` | creates the item and equips it; returns it |
+| `give(mobile, "Type" [, props])` | creates the item in the mobile's backpack, or at its feet if the pack is full; returns it, or nil when it stacked onto an existing pile |
+| `take(mobile, "Type" [, "name" [, amount]])` | removes up to `amount` (default 1) matching items from the backpack; returns how many it took |
+| `freeze(mobile, seconds)` | freezes the mobile, at most 3600 seconds; a mobile that is already frozen is left alone |
+| `delete(obj)` | deletes an item or a non-player mobile; never a player, never the running spawner |
+| `setOn(obj, "Prop.Path", value)` | a property write on an entity held in a variable, with every check an assignment makes |
+
+An item that cannot be placed is deleted again and the action fails. Literal type names and literal `props`
+strings are checked when the script is saved, so a typo is a compile error rather than a failure at spawn.
+
+**Messages and effects**
+
+| Action | Effect |
+|---|---|
+| `msg(text)`, `msg(mobile, text)` | a system message to `trigMob`, or to the mobile |
+| `say(mobile, text)` | the mobile speaks overhead |
+| `broadcast(text [, range [, hue]])` | a message to every client within range of the spawner (default 10) |
+| `sound(id [, range])` | a sound at the spawner |
+| `effect(id [, speed [, duration]])` | a graphical effect at `target`, or at the spawner when there is no target |
+
+`broadcast` and `sound` ranges are clamped to 64. `add`, `equip`, `give`, `take`, `freeze`, `delete`, `say`
+and `setOn` refuse a subject that outranks the script level (§5.2); `msg`, `broadcast`, `sound` and `effect`
+do not.
+
+## 7. Errors and failures
+
+**Compile errors** are reported with line and column when the script is saved, and the save is refused.
+Among them: syntax errors, undeclared locals, unknown functions or the wrong number of arguments, a root
+the hook does not have, an action in a condition, a write to a denied or read-only property, an unknown
+literal item type and bad literal `props`.
+
+**Runtime failures** stop the whole script at that point. Statements that already ran keep their effects;
+nothing is rolled back. A runtime failure is any of:
+
+- reading, writing or calling an action through nil or a deleted entity;
+- a value that does not convert to the property's type;
+- a property that is not visible, or an object that outranks the script level;
+- an action that cannot do its work (no backpack, an item that cannot be equipped, `delete` on a player);
+- comparing nil with `<`, `>`, `<=` or `>=`;
+- more than 10 scripts running inside each other (through `spawn()` calling spawn scripts, for example).
+
+Each failure is logged with the spawner's serial, the hook, line:column and the message. A failure at the
+same line of the same script is logged at most once a minute.
+
+Failures in gating hooks fail closed:
+
+- A `when:` that fails counts as false: the trigger is refused.
+- An **OnBeforeSpawn that fails, or that is stored but does not compile, vetoes the spawn**. A spawner
+  whose guard is broken stops spawning instead of spawning unguarded. A script that does not compile can
+  only arrive by import or an old save; the gumps never store one.
+
+## 8. Shard settings and the audit log
+
+Access levels are shard settings in ModernUO's server configuration:
+
+| Setting | Default | Controls |
+|---|---|---|
+| `modernSpawner.access.editScripts` | GameMaster | who may save a script or condition |
+| `modernSpawner.access.scriptLevel` | GameMaster | what scripts may read, write and create (§5.2) |
+| `modernSpawner.audit.logAllActions` | false | log every action, not only those touching players |
+
+Audit lines go to ModernUO's command log. Always logged:
+
+- every script save: editor, spawner serial, hook, the old source and the new;
+- every import that brings scripts in, with the staff member and file where known;
+- every `delete`;
+- actions that touch a player: `give`/`add`/`equip` into a player or a player's container, `take` from a
+  player, `say` and `freeze` on a player, and any property write whose path touches a player.
+
+Log text is escaped so a script cannot forge log lines. Each hook
+remembers its last editor; a script that came in by import shows `import:` and the editor the file named.
+
+## 9. Performance
+
+A script is compiled once, when it is saved or first loaded, and the compiled program is shared by every
+spawner with the same source. Running a script parses nothing, looks up nothing by name and allocates
+nothing; a `when:` condition costs a few property reads. Writes of enum and decimal properties are the one
+known exception and allocate a little.
+
+## 10. Coming from XmlSpawner
+
+The XmlSpawner importer translates what it can into this language and reports what it cannot.
+
+| XmlSpawner | ModernSpawner |
+|---|---|
+| `PlayerPropertyName` test such as `Karma<0` | `when:trigMob.Karma < 0` on the trigger |
+| `#CONDITION,expr/` on an entry | entry condition **(planned)** |
+| `/Prop/Value` on a spawn line | entry `Properties` in `Name Value` form |
+| `/Prop/RND,a,b` | entry OnSpawn `target.Prop = random(a, b)` |
+| `SETONTHIS/prop/value` | `spawner.Prop = value` (within the visible list, §5.2) |
+| `SETONTRIGMOB/prop/value` | `trigMob.Prop = value` |
+| `=` and `!=` in conditions | `==` and `~=` |
+| `null` | `nil` |
+| `+` joining strings | `..` |
+
+These have no Tier-1 equivalent and are not imported: `SPAWN`, `DESPAWN`, `ACTIVATE` and `DEACTIVATE` aimed
+at another spawner by name, `SETONMOB`, `GETONSPAWN`/`SETONSPAWN`, teleporting to a named spawner, `GUMP`,
+`WAIT`/`WAITUNTIL` and `COMMAND`. Cross-spawner work belongs to Tier 2 behaviours, which will reach other
+spawners through saved references rather than names. The full mapping is in `xmlspawner-migration.md`.

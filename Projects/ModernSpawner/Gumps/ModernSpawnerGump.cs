@@ -134,7 +134,7 @@ public class ModernSpawnerGump : DynamicGump
                 builder.AddLabel(5, y + 44 + offset, 0x35E, "OnSpawn");
                 builder.AddImageTiled(60, y + 44 + offset, 370, 23, 0xA40);
                 builder.AddImageTiled(61, y + 45 + offset, 368, 21, 0xBBC);
-                builder.AddTextEntry(64, y + 45 + offset, 363, 21, 0, textIndex + 5, entry.OnSpawnScript ?? "");
+                ScriptGumpSave.AddScriptField(ref builder, 64, y + 45 + offset, 363, 21, textIndex + 5, entry.GetScriptSource(EntryScriptHook.Spawn));
 
                 // Row 4: Positioning Rule & Spawn Group + Wizard button
                 builder.AddLabel(5, y + 66 + offset, 0x35E, "PosRule");
@@ -242,7 +242,9 @@ public class ModernSpawnerGump : DynamicGump
             _ => "#F4F4F4"
         };
 
-    public void CreateArray(RelayInfo info, Mobile from)
+    public void CreateArray(RelayInfo info, Mobile from) => CreateArray(info, from, null);
+
+    internal void CreateArray(RelayInfo info, Mobile from, Action<string> report)
     {
         var ocount = _spawner.ModernEntries.Count;
 
@@ -276,6 +278,12 @@ public class ModernSpawnerGump : DynamicGump
                 if (type == null)
                 {
                     from.SendMessage($"{str} is not a valid type name for entry #{i}.");
+                    return;
+                }
+
+                // A new entry whose script is refused is not created at all.
+                if (entryIndex >= ocount && !ScriptGumpSave.CanCreateEntryWith("OnSpawn", onSpawnEntry, from, report))
+                {
                     return;
                 }
 
@@ -323,10 +331,7 @@ public class ModernSpawnerGump : DynamicGump
                     entry.Properties = propsEntry.Trim();
                 }
 
-                if (onSpawnEntry != null)
-                {
-                    entry.OnSpawnScript = onSpawnEntry.Trim();
-                }
+                ScriptGumpSave.SaveEntry(entry, EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report);
 
                 if (posRuleEntry != null)
                 {

@@ -249,10 +249,10 @@ public static class SpawnerJsonImporter
             probability: entryData.Probability > 0 ? entryData.Probability : 100,
             maxCount: entryData.MaxCount > 0 ? entryData.MaxCount : 1,
             properties: properties,
-            onSpawnScript: entryData.OnAfterSpawn,
-            onDespawnScript: onDespawnScript,
             dotimer: false // Don't start timer until fully configured
         );
+        entry.SetScriptFromImport(EntryScriptHook.Spawn, entryData.OnAfterSpawn, entryData.OnAfterSpawnEditor);
+        entry.SetScriptFromImport(EntryScriptHook.Death, onDespawnScript, entryData.OnDespawnEditor);
         entry.Subgroup = entryData.Subgroup;
     }
 
@@ -386,23 +386,28 @@ public static class SpawnerJsonImporter
         return (hour, minute);
     }
 
+    // Scripts are stored as they came, even invalid ones, which stay inert (spec §6.3). A hook the file leaves
+    // empty keeps what the spawner had.
     private static void ImportScripts(ModernSpawner spawner, ScriptsData scripts)
     {
         if (!string.IsNullOrEmpty(scripts.OnActivate))
         {
-            spawner.SetOnActivateScript(scripts.OnActivate);
+            spawner.SetScriptFromImport(SpawnerScriptHook.Activate, scripts.OnActivate, scripts.OnActivateEditor);
         }
+
         if (!string.IsNullOrEmpty(scripts.OnDeactivate))
         {
-            spawner.SetOnDeactivateScript(scripts.OnDeactivate);
+            spawner.SetScriptFromImport(SpawnerScriptHook.Deactivate, scripts.OnDeactivate, scripts.OnDeactivateEditor);
         }
+
         if (!string.IsNullOrEmpty(scripts.OnBeforeSpawn))
         {
-            spawner.SetOnBeforeSpawnScript(scripts.OnBeforeSpawn);
+            spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, scripts.OnBeforeSpawn, scripts.OnBeforeSpawnEditor);
         }
+
         if (!string.IsNullOrEmpty(scripts.OnAfterSpawn))
         {
-            spawner.SetOnAfterSpawnScript(scripts.OnAfterSpawn);
+            spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, scripts.OnAfterSpawn, scripts.OnAfterSpawnEditor);
         }
     }
 

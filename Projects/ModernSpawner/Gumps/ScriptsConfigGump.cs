@@ -1,3 +1,4 @@
+using System;
 using Server.Gumps;
 using Server.Network;
 
@@ -70,7 +71,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnActivate, _spawner.OnActivateScript?.Source ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnActivate, _spawner.GetScriptSource(SpawnerScriptHook.Activate));
         y += 50;
 
         // --- OnDeactivate Script ---
@@ -81,7 +82,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnDeactivate, _spawner.OnDeactivateScript?.Source ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnDeactivate, _spawner.GetScriptSource(SpawnerScriptHook.Deactivate));
         y += 50;
 
         // --- OnBeforeSpawn Script ---
@@ -92,7 +93,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnBeforeSpawn, _spawner.OnBeforeSpawnScript?.Source ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnBeforeSpawn, _spawner.GetScriptSource(SpawnerScriptHook.BeforeSpawn));
         y += 50;
 
         // --- OnAfterSpawn Script ---
@@ -103,7 +104,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnAfterSpawn, _spawner.OnAfterSpawnScript?.Source ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnAfterSpawn, _spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn));
 
         // --- Footer Buttons ---
         builder.AddButton(20, Height - 35, 0xFAE, 0xFAF, ButtonId_Back);
@@ -131,7 +132,13 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                SaveScripts(info);
+                if (!SaveScripts(from, info))
+                {
+                    // Refused: the errors are reported; stay here so the editor can fix the field.
+                    from.SendGump(new ScriptsConfigGump(_spawner));
+                    return;
+                }
+
                 from.SendMessage("Script configuration saved.");
                 from.SendGump(new SpawnerSettingsGump(_spawner));
                 return;
@@ -141,7 +148,7 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_ConditionBuilder:
-                SaveScripts(info);
+                SaveScripts(from, info);
                 from.SendGump(new ConditionBuilderGump(_spawner, null, ConditionBuilderTarget.Spawner));
                 return;
 
@@ -165,34 +172,21 @@ public class ScriptsConfigGump : DynamicGump
         from.SendGump(new ScriptsConfigGump(_spawner));
     }
 
-    private void SaveScripts(RelayInfo info)
+    /// <summary>Saves each changed field; reports the first error of each refused hook. True when nothing was refused.</summary>
+    internal bool SaveScripts(Mobile from, in RelayInfo info, Action<string> report = null)
     {
-        // OnActivate
-        var activateEntry = info.GetTextEntry(TextId_OnActivate);
-        if (activateEntry != null)
-        {
-            _spawner.SetOnActivateScript(activateEntry.Trim());
-        }
-
-        // OnDeactivate
-        var deactivateEntry = info.GetTextEntry(TextId_OnDeactivate);
-        if (deactivateEntry != null)
-        {
-            _spawner.SetOnDeactivateScript(deactivateEntry.Trim());
-        }
-
-        // OnBeforeSpawn
-        var beforeEntry = info.GetTextEntry(TextId_OnBeforeSpawn);
-        if (beforeEntry != null)
-        {
-            _spawner.SetOnBeforeSpawnScript(beforeEntry.Trim());
-        }
-
-        // OnAfterSpawn
-        var afterEntry = info.GetTextEntry(TextId_OnAfterSpawn);
-        if (afterEntry != null)
-        {
-            _spawner.SetOnAfterSpawnScript(afterEntry.Trim());
-        }
+        var saved = ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.Activate, "OnActivate", info.GetTextEntry(TextId_OnActivate), from, report
+        );
+        saved &= ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.Deactivate, "OnDeactivate", info.GetTextEntry(TextId_OnDeactivate), from, report
+        );
+        saved &= ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.BeforeSpawn, "OnBeforeSpawn", info.GetTextEntry(TextId_OnBeforeSpawn), from, report
+        );
+        saved &= ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.AfterSpawn, "OnAfterSpawn", info.GetTextEntry(TextId_OnAfterSpawn), from, report
+        );
+        return saved;
     }
 }

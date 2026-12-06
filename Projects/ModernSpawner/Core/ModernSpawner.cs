@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using ModernUO.Serialization;
 using Server.Engines.ModernSpawner.Perf;
 using Server.Engines.ModernSpawner.Positioning;
-using Server.Engines.ModernSpawner.Scripting;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Triggers;
 using Server.Engines.Spawners;
 using Server.Gumps;
@@ -25,31 +25,31 @@ public partial class ModernSpawner : Spawner
     private List<ModernSpawnerEntry> _spawnEntries;
 
     /// <summary>
-    /// Script serial for script executed when spawner becomes active.
+    /// Source of the script run when the spawner starts, or null. Set through
+    /// <see cref="TrySetScript" />; compiled lazily by <see cref="GetScript" />.
     /// </summary>
-    [SerializableField(1)]
-    private Serial _onActivateScriptSerial;
+    [SerializableField(1, getter: "private", setter: "private")]
+    private string _onActivateScript;
+
+    /// <summary>Source of the script run when the spawner stops, or null.</summary>
+    [SerializableField(2, getter: "private", setter: "private")]
+    private string _onDeactivateScript;
 
     /// <summary>
-    /// Script serial for script executed when spawner becomes inactive.
+    /// Source of the script run before each spawn cycle, or null. A cancel or a runtime failure vetoes
+    /// the cycle.
     /// </summary>
-    [SerializableField(2)]
-    private Serial _onDeactivateScriptSerial;
+    [SerializableField(3, getter: "private", setter: "private")]
+    private string _onBeforeSpawnScript;
 
     /// <summary>
-    /// Script serial for script executed before each spawn attempt.
-    /// </summary>
-    [SerializableField(3)]
-    private Serial _onBeforeSpawnScriptSerial;
-
-    /// <summary>
-    /// Script serial for script executed after a spawn cycle was attempted. <see cref="Spawn"/>
-    /// returns early when the before-spawn script cancels, when the spawner is full, or when it has
+    /// Source of the script run after a spawn cycle was attempted, or null. <see cref="Spawn"/>
+    /// returns early when the before-spawn script vetoes, when the spawner is full, or when it has
     /// no entries, so this script does not run on those cycles - and it runs whether or not the
     /// attempted cycle actually placed an entity.
     /// </summary>
-    [SerializableField(4)]
-    private Serial _onAfterSpawnScriptSerial;
+    [SerializableField(4, getter: "private", setter: "private")]
+    private string _onAfterSpawnScript;
 
     /// <summary>
     /// Whether this spawner uses smart positioning (avoids obstacles, respects terrain).
@@ -214,6 +214,19 @@ public partial class ModernSpawner : Spawner
 
     private bool ShouldSerializeLastSequenceAdvance() => _lastSequenceAdvance != default;
 
+    // The last editor of each hook script, "account/serial" (or "import"), for the audit log.
+    [SerializableField(23, getter: "private", setter: "private")]
+    private string _onActivateScriptEditor;
+
+    [SerializableField(24, getter: "private", setter: "private")]
+    private string _onDeactivateScriptEditor;
+
+    [SerializableField(25, getter: "private", setter: "private")]
+    private string _onBeforeSpawnScriptEditor;
+
+    [SerializableField(26, getter: "private", setter: "private")]
+    private string _onAfterSpawnScriptEditor;
+
     // Trigger state flags - set by TriggerSystem when triggers are registered/unregistered
     private bool _hasSpeechTriggers;
     private bool _hasProximityTriggers;
@@ -328,8 +341,7 @@ public partial class ModernSpawner : Spawner
         var clone = (ModernSpawnerEntry)base.CloneEntry(source);
         if (source is ModernSpawnerEntry modern)
         {
-            clone.OnSpawnScript = modern.OnSpawnScript;
-            clone.OnDespawnScript = modern.OnDespawnScript;
+            clone.CopyScriptsFrom(modern);
             clone.MinDelay = modern.MinDelay;
             clone.MaxDelay = modern.MaxDelay;
             clone.PositioningRule = modern.PositioningRule;
@@ -342,72 +354,6 @@ public partial class ModernSpawner : Spawner
         }
 
         return clone;
-    }
-
-    /// <summary>
-    /// Gets the compiled activate script, or null if not set.
-    /// </summary>
-    public CompiledScript OnActivateScript => ScriptRegistry.Get(_onActivateScriptSerial);
-
-    /// <summary>
-    /// Gets the compiled deactivate script, or null if not set.
-    /// </summary>
-    public CompiledScript OnDeactivateScript => ScriptRegistry.Get(_onDeactivateScriptSerial);
-
-    /// <summary>
-    /// Gets the compiled before-spawn script, or null if not set.
-    /// </summary>
-    public CompiledScript OnBeforeSpawnScript => ScriptRegistry.Get(_onBeforeSpawnScriptSerial);
-
-    /// <summary>
-    /// Gets the compiled after-spawn script, or null if not set. It runs at the end of a spawn cycle
-    /// that was actually attempted: <see cref="Spawn"/> returns before it when the before-spawn
-    /// script cancels, when the spawner is full, or when it has no entries.
-    /// </summary>
-    public CompiledScript OnAfterSpawnScript => ScriptRegistry.Get(_onAfterSpawnScriptSerial);
-
-    /// <summary>
-    /// Sets the activate script from source code.
-    /// </summary>
-    public void SetOnActivateScript(string source)
-    {
-        _onActivateScriptSerial = string.IsNullOrEmpty(source)
-            ? Serial.Zero
-            : ScriptRegistry.GetOrRegister($"spawner_{Serial}_activate", source);
-        this.MarkDirty();
-    }
-
-    /// <summary>
-    /// Sets the deactivate script from source code.
-    /// </summary>
-    public void SetOnDeactivateScript(string source)
-    {
-        _onDeactivateScriptSerial = string.IsNullOrEmpty(source)
-            ? Serial.Zero
-            : ScriptRegistry.GetOrRegister($"spawner_{Serial}_deactivate", source);
-        this.MarkDirty();
-    }
-
-    /// <summary>
-    /// Sets the before-spawn script from source code.
-    /// </summary>
-    public void SetOnBeforeSpawnScript(string source)
-    {
-        _onBeforeSpawnScriptSerial = string.IsNullOrEmpty(source)
-            ? Serial.Zero
-            : ScriptRegistry.GetOrRegister($"spawner_{Serial}_before", source);
-        this.MarkDirty();
-    }
-
-    /// <summary>
-    /// Sets the after-spawn script from source code.
-    /// </summary>
-    public void SetOnAfterSpawnScript(string source)
-    {
-        _onAfterSpawnScriptSerial = string.IsNullOrEmpty(source)
-            ? Serial.Zero
-            : ScriptRegistry.GetOrRegister($"spawner_{Serial}_after", source);
-        this.MarkDirty();
     }
 
     [Constructible(AccessLevel.Developer)]
@@ -452,8 +398,6 @@ public partial class ModernSpawner : Spawner
         int maxCount = 1,
         string properties = null,
         string parameters = null,
-        string onSpawnScript = null,
-        string onDespawnScript = null,
         string positioningRule = null,
         string spawnGroup = null,
         TimeSpan minDelay = default,
@@ -462,8 +406,6 @@ public partial class ModernSpawner : Spawner
     )
     {
         var entry = (ModernSpawnerEntry)AddEntry(creatureName, probability, maxCount, dotimer, properties, parameters);
-        entry.OnSpawnScript = onSpawnScript;
-        entry.OnDespawnScript = onDespawnScript;
         entry.PositioningRule = positioningRule;
         entry.SpawnGroup = spawnGroup;
         entry.MinDelay = minDelay;
@@ -477,6 +419,26 @@ public partial class ModernSpawner : Spawner
     /// The timer path reaches the same body through <see cref="OnTick" />, which honours them.
     /// </summary>
     public override void Spawn() => SpawnCore(true);
+
+    /// <summary>
+    /// Spawns one entry from <paramref name="subgroup"/> now, by the same weighted pick a cycle uses. Manual,
+    /// like <see cref="Spawn()"/>: the gate, the queue and per-entry deadlines are ignored. It runs no
+    /// before- or after-spawn script, so a spawner's own cycle scripts may call it.
+    /// </summary>
+    /// <param name="subgroup">The subgroup to pick from; 0 or more.</param>
+    public void SpawnSubgroup(int subgroup)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(subgroup);
+
+        Defrag();
+
+        if (_spawnEntries is not { Count: > 0 } || IsFull)
+        {
+            return;
+        }
+
+        SpawnWeightedOne(subgroup, true, Core.Now);
+    }
 
     /// <summary>
     /// The cycle body: before-spawn script, defrag, entry selection per cycle mode, one attempt (or
@@ -494,24 +456,9 @@ public partial class ModernSpawner : Spawner
         // Spawn() inside it (§7).
         var runScripts = !_inBulkRespawn;
 
-        if (runScripts)
+        if (runScripts && BeforeSpawnVetoes())
         {
-            var beforeScript = OnBeforeSpawnScript;
-            if (beforeScript?.IsValid == true)
-            {
-                var context = new ScriptContext(null, this)
-                {
-                    TriggeringMobile = _cycleTriggeringMobile
-                };
-
-                ScriptEngine.Instance.Execute(beforeScript, context);
-
-                // Check if the script cancelled the spawn
-                if (context.CancelSpawn)
-                {
-                    return;
-                }
-            }
+            return;
         }
 
         using (SpawnerMetrics.MeasureDefrag())
@@ -549,16 +496,7 @@ public partial class ModernSpawner : Spawner
             return;
         }
 
-        var afterScript = OnAfterSpawnScript;
-        if (afterScript?.IsValid == true)
-        {
-            var context = new ScriptContext(null, this)
-            {
-                TriggeringMobile = _cycleTriggeringMobile
-            };
-
-            ScriptEngine.Instance.Execute(afterScript, context);
-        }
+        RunAfterSpawn();
     }
 
     /// <summary>
@@ -1027,11 +965,7 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     protected override void OnStarted()
     {
-        var activateScript = OnActivateScript;
-        if (activateScript?.IsValid == true)
-        {
-            ScriptEngine.Instance.Execute(activateScript, new ScriptContext(null, this));
-        }
+        ScriptRunner.Run(GetScript(SpawnerScriptHook.Activate), this, null, null, null);
     }
 
     /// <summary>
@@ -1042,11 +976,7 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     protected override void OnStopped()
     {
-        var deactivateScript = OnDeactivateScript;
-        if (deactivateScript?.IsValid == true)
-        {
-            ScriptEngine.Instance.Execute(deactivateScript, new ScriptContext(null, this));
-        }
+        ScriptRunner.Run(GetScript(SpawnerScriptHook.Deactivate), this, null, null, null);
     }
 
     /// <inheritdoc />
@@ -1101,19 +1031,7 @@ public partial class ModernSpawner : Spawner
             Loot.LootTemplateRegistry.ApplyTemplate(modern.LootTemplate, spawnedMobile);
         }
 
-        if (!string.IsNullOrEmpty(modern.OnSpawnScript))
-        {
-            var compiledScript = ScriptEngine.Instance.Compile(modern.OnSpawnScript);
-            if (compiledScript?.IsValid == true)
-            {
-                var context = new ScriptContext(spawned, this)
-                {
-                    TriggeringMobile = _cycleTriggeringMobile
-                };
-
-                ScriptEngine.Instance.Execute(compiledScript, context);
-            }
-        }
+        ScriptRunner.Run(modern.GetScript(EntryScriptHook.Spawn), this, modern, spawned, _cycleTriggeringMobile);
     }
 
     /// <inheritdoc />
@@ -1122,17 +1040,9 @@ public partial class ModernSpawner : Spawner
         // Notify the trigger system for kill triggers
         TriggerSystem.Instance.OnEntityKilled(this, spawned, killer);
 
-        if (entry is ModernSpawnerEntry modern && !string.IsNullOrEmpty(modern.OnDespawnScript))
+        if (entry is ModernSpawnerEntry modern)
         {
-            var compiledScript = ScriptEngine.Instance.Compile(modern.OnDespawnScript);
-            if (compiledScript?.IsValid == true)
-            {
-                var context = new ScriptContext(spawned, this)
-                {
-                    TriggeringMobile = killer
-                };
-                ScriptEngine.Instance.Execute(compiledScript, context);
-            }
+            ScriptRunner.Run(modern.GetScript(EntryScriptHook.Death), this, modern, spawned, killer);
         }
     }
 
@@ -1389,6 +1299,9 @@ public partial class ModernSpawner : Spawner
         {
             return;
         }
+
+        // The script fields have private accessors, so the reflection dupe does not reach them.
+        copy.CopyScriptsFrom(this);
 
         var definitions = _triggerDefs;
         if (definitions != null)

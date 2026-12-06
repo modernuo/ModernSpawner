@@ -92,6 +92,22 @@
       "ruleArguments": [
         ""
       ]
+    },
+    {
+      "name": "OnSpawnScriptEditor",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "OnDeathScriptEditor",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
     }
   ]
 }

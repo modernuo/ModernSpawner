@@ -1,6 +1,5 @@
 using System;
-using Server.Engines.ModernSpawner.Scripting.Expressions;
-using Server.Logging;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Text;
 
 namespace Server.Engines.ModernSpawner.Triggers;
@@ -11,8 +10,6 @@ namespace Server.Engines.ModernSpawner.Triggers;
 /// </summary>
 public abstract class TriggerBase : ITrigger
 {
-    private static readonly ILogger Logger = LogFactory.GetLogger(typeof(TriggerBase));
-
     /// <inheritdoc />
     public abstract string TriggerType { get; }
 
@@ -34,8 +31,11 @@ public abstract class TriggerBase : ITrigger
     /// <inheritdoc />
     public CycleMode Mode { get; set; } = CycleMode.Now;
 
+    // The compiled when: condition, kept beside WhenSource and compiled on first use.
+    private ScriptSlot _when;
+
     /// <inheritdoc />
-    public CompiledExpression When { get; private set; }
+    public CompiledScript When => WhenSource == null ? null : _when.Get(WhenSource, ScriptKind.TriggerWhen, Spawner);
 
     /// <summary>
     /// The raw text of the <c>when:</c> token, kept so <see cref="Serialize" /> can write back exactly
@@ -62,8 +62,9 @@ public abstract class TriggerBase : ITrigger
     public abstract string Serialize();
 
     /// <summary>
-    /// Applies the values <see cref="TriggerTokens.Strip" /> pulled out of a definition and compiles the
-    /// <c>when:</c> expression once, at parse time. Nothing on a dispatch path ever compiles.
+    /// Applies the values <see cref="TriggerTokens.Strip" /> pulled out of a definition. The <c>when:</c> source is
+    /// kept as it is and compiled on first use (spec §6.3): one that does not compile stays on the trigger, is
+    /// logged once, and evaluates to false, so the trigger never fires unconditioned.
     /// </summary>
     /// <param name="wake">The <c>wake:</c> value.</param>
     /// <param name="mode">The <c>mode:</c> value.</param>
@@ -73,31 +74,7 @@ public abstract class TriggerBase : ITrigger
         Wake = wake;
         Mode = mode;
         WhenSource = string.IsNullOrEmpty(when) ? null : when;
-
-        if (WhenSource == null)
-        {
-            When = null;
-            return;
-        }
-
-        var compiled = ExpressionEngine.Instance.Compile(WhenSource);
-        if (compiled != null && compiled.IsValid)
-        {
-            When = compiled;
-            return;
-        }
-
-        // A condition that will not compile would otherwise be a trigger that silently never fires:
-        // an invalid expression evaluates to false on every event. Report it once, at parse time, and
-        // let the trigger run unconditioned rather than dead.
-        Logger.Warning(
-            "Dropping the when: condition on a {TriggerType} trigger: {Expression} did not compile.",
-            TriggerType,
-            WhenSource
-        );
-
-        When = null;
-        WhenSource = null;
+        _when = default;
     }
 
     /// <summary>

@@ -95,14 +95,16 @@ public class ModernSpawnerLifecycleTests
     public void Stop_Then_Start_Works_AndFiresActivateScript()
     {
         var spawner = Place("Rabbit");
-        spawner.SetOnActivateScript("SETVAR/activated/1");
-        Assert.True(spawner.OnActivateScript.IsValid);
+        spawner.SetScriptFromImport(SpawnerScriptHook.Activate, "spawner.Notes = \"activated\"", null);
+        Assert.True(spawner.GetScript(SpawnerScriptHook.Activate).IsValid);
 
         spawner.Stop();
         Assert.False(spawner.Running);
+        Assert.NotEqual("activated", spawner.Notes);
 
         spawner.Start();
         Assert.True(spawner.Running);
+        Assert.Equal("activated", spawner.Notes);
 
         DeleteSpawned(spawner);
         spawner.Delete();
@@ -132,8 +134,8 @@ public class ModernSpawnerLifecycleTests
         // Every field ModernSpawner.CloneEntry copies, each given a value distinct from its default,
         // so dropping any single line from CloneEntry fails this test.
         var source = spawner.ModernEntries[0];
-        source.OnSpawnScript = "SET/Name/on spawn";
-        source.OnDespawnScript = "SET/Name/on despawn";
+        source.SetScriptFromImport(EntryScriptHook.Spawn, "target.Name = \"on spawn\"", "spawn/0x1");
+        source.SetScriptFromImport(EntryScriptHook.Death, "target.Name = \"on despawn\"", "death/0x2");
         source.MinDelay = TimeSpan.FromSeconds(11);
         source.MaxDelay = TimeSpan.FromSeconds(22);
         source.PositioningRule = "circle";
@@ -180,8 +182,10 @@ public class ModernSpawnerLifecycleTests
         Assert.Equal(default, copiedState.CooldownUntil);
 
         var clone = Assert.Single(copy.ModernEntries);
-        Assert.Equal("SET/Name/on spawn", clone.OnSpawnScript);
-        Assert.Equal("SET/Name/on despawn", clone.OnDespawnScript);
+        Assert.Equal("target.Name = \"on spawn\"", clone.OnSpawnScript);
+        Assert.Equal("target.Name = \"on despawn\"", clone.OnDespawnScript);
+        Assert.Equal("import:spawn/0x1", clone.GetScriptEditor(EntryScriptHook.Spawn));
+        Assert.Equal("import:death/0x2", clone.GetScriptEditor(EntryScriptHook.Death));
         Assert.Equal(TimeSpan.FromSeconds(11), clone.MinDelay);
         Assert.Equal(TimeSpan.FromSeconds(22), clone.MaxDelay);
         Assert.Equal("circle", clone.PositioningRule);
@@ -309,10 +313,8 @@ public class ModernSpawnerLifecycleTests
     {
         var spawner = Place("Rabbit");
 
-        // SET writes to the ScriptContext's target, which OnSpawnedDeath binds to the dying entity,
-        // so the script leaves a mark on the creature itself. SETVAR would only touch a per-context
-        // variable dictionary that is discarded when execution ends.
-        spawner.ModernEntries[0].OnDespawnScript = "SET/Name/despawn script ran";
+        // OnSpawnedDeath binds target to the dying entity, so the script leaves a mark on the creature itself.
+        spawner.ModernEntries[0].OnDespawnScript = "target.Name = \"despawn script ran\"";
 
         // kill:requiredKills:requireAllDead:resetOnTrigger:filterType:requirePlayerKiller:cooldownSeconds
         spawner.TriggerActivated = true;
@@ -329,7 +331,7 @@ public class ModernSpawnerLifecycleTests
 
         rabbit.Kill();
 
-        // OnSpawnedDeath compiled and ran the entry's OnDespawnScript against the dying creature...
+        // OnSpawnedDeath compiled and ran the entry's death script against the dying creature...
         Assert.Equal("despawn script ran", rabbit.Name);
         // ...and handed the kill to TriggerSystem, whose KillTrigger bought a cycle. The dying rabbit
         // is still in the registry at that point, so the spawner is full and the cycle is held as a

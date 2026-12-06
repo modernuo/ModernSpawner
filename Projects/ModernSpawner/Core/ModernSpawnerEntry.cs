@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using ModernUO.Serialization;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.Spawners;
 using Server.Json;
 
@@ -18,12 +20,18 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     [DirtyTrackingEntity]
     private BaseSpawner Owner => Parent;
 
-    /// <summary>Script executed on the spawned entity right after it is placed.</summary>
+    /// <summary>
+    /// Source of the script run on the spawned entity right after it is placed. Staff set it through
+    /// <see cref="TrySetScript" />; the public setter exists for the JSON DTO.
+    /// </summary>
     [SerializableField(0)]
     [SerializedJsonPropertyName("onSpawnScript")]
     private string _onSpawnScript;
 
-    /// <summary>Script executed when a spawned creature dies.</summary>
+    /// <summary>
+    /// Source of the script run when a spawned creature dies. Staff set it through <see cref="TrySetScript" />;
+    /// the public setter exists for the JSON DTO.
+    /// </summary>
     [SerializableField(1)]
     [SerializedJsonPropertyName("onDespawnScript")]
     private string _onDespawnScript;
@@ -87,6 +95,20 @@ public partial class ModernSpawnerEntry : SpawnerEntry
 
     private bool ShouldSerializeNextEligible() => _nextEligible != default;
 
+    /// <summary>The last editor of the spawn script: <c>account/serial</c>, <c>import</c>, or null.</summary>
+    [SerializableField(12)]
+    [SerializedJsonPropertyName("onSpawnScriptEditor")]
+    private string _onSpawnScriptEditor;
+
+    /// <summary>The last editor of the death script: <c>account/serial</c>, <c>import</c>, or null.</summary>
+    [SerializableField(13)]
+    [SerializedJsonPropertyName("onDeathScriptEditor")]
+    private string _onDeathScriptEditor;
+
+    // Runtime only: the compiled program for each stored source, recompiled when the source changes.
+    private ScriptSlot _spawnSlot;
+    private ScriptSlot _deathSlot;
+
     public ModernSpawnerEntry(BaseSpawner parent) : base(parent)
     {
     }
@@ -134,4 +156,132 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     /// <param name="now">The instant the cycle is running at.</param>
     /// <returns>True when the entry's own deadline has passed.</returns>
     public bool IsDue(DateTime now) => _nextEligible == default || _nextEligible <= now;
+
+    /// <summary>The script kind a hook compiles as.</summary>
+    public static ScriptKind KindOf(EntryScriptHook hook) =>
+        hook switch
+        {
+            EntryScriptHook.Spawn => ScriptKind.EntrySpawn,
+            EntryScriptHook.Death => ScriptKind.EntryDeath,
+            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+        };
+
+    /// <summary>The stored source of a hook, or null when it has none.</summary>
+    public string GetScriptSource(EntryScriptHook hook) =>
+        hook switch
+        {
+            EntryScriptHook.Spawn => _onSpawnScript,
+            EntryScriptHook.Death => _onDespawnScript,
+            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+        };
+
+    /// <summary>The last editor of a hook's script: <c>account/serial</c>, <c>import</c>, or null.</summary>
+    internal string GetScriptEditor(EntryScriptHook hook) =>
+        hook switch
+        {
+            EntryScriptHook.Spawn => _onSpawnScriptEditor,
+            EntryScriptHook.Death => _onDeathScriptEditor,
+            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+        };
+
+    /// <summary>
+    /// The compiled program for a hook, compiled on first use and shared with every entry that holds the same
+    /// source. A hook with no source gives the empty script; one that does not compile gives an invalid script,
+    /// which never runs.
+    /// </summary>
+    public CompiledScript GetScript(EntryScriptHook hook) =>
+        hook switch
+        {
+            EntryScriptHook.Spawn => _spawnSlot.Get(_onSpawnScript, ScriptKind.EntrySpawn, Parent as ModernSpawner),
+            EntryScriptHook.Death => _deathSlot.Get(_onDespawnScript, ScriptKind.EntryDeath, Parent as ModernSpawner),
+            _                     => throw new ArgumentOutOfRangeException(nameof(hook))
+        };
+
+    /// <summary>
+    /// Saves a hook's script for <paramref name="editor" />. Refuses an editor below
+    /// <see cref="ModernSpawnerAccess.EditScripts" /> and a source that does not compile, keeping the old one;
+    /// on success stores the source and the editor and writes the audit line.
+    /// </summary>
+    /// <param name="hook">The hook to set.</param>
+    /// <param name="source">The new source; null or blank clears the hook.</param>
+    /// <param name="editor">The staff member saving it.</param>
+    /// <param name="errors">Why the save was refused, or empty on success.</param>
+    /// <returns>True when the source was saved.</returns>
+    public bool TrySetScript(EntryScriptHook hook, string source, Mobile editor, out IReadOnlyList<ScriptError> errors)
+    {
+        if (!ScriptEditing.CanEdit(editor))
+        {
+            errors = ScriptEditing.AccessDenied;
+            return false;
+        }
+
+        source = ScriptEditing.Normalize(source);
+        var compiled = ScriptCompiler.Compile(source, KindOf(hook));
+        if (!compiled.IsValid)
+        {
+            errors = compiled.Errors;
+            return false;
+        }
+
+        var oldSource = GetScriptSource(hook);
+        StoreScript(hook, source, ScriptEditing.EditorText(editor));
+        SpawnerAudit.ScriptChanged(
+            editor,
+            Parent as ModernSpawner,
+            hook == EntryScriptHook.Spawn ? nameof(ScriptKind.EntrySpawn) : nameof(ScriptKind.EntryDeath),
+            oldSource,
+            source
+        );
+
+        errors = [];
+        return true;
+    }
+
+    /// <summary>
+    /// Stores an imported hook script as it is, even when it does not compile: an invalid source is logged once
+    /// and never runs (spec §6.3).
+    /// </summary>
+    /// <param name="hook">The hook to set.</param>
+    /// <param name="source">The imported source; null or blank clears the hook.</param>
+    /// <param name="editor">The editor the file recorded, or null for <c>import</c>.</param>
+    internal void SetScriptFromImport(EntryScriptHook hook, string source, string editor)
+    {
+        source = ScriptEditing.Normalize(source);
+        StoreScript(hook, source, source == null ? null : ScriptEditing.ImportedEditor(editor));
+
+        // Compiles now, so an invalid source is reported while the import is still in view.
+        GetScript(hook);
+    }
+
+    /// <summary>Copies both hook scripts and their editors from <paramref name="source" /> (dupe and clone).</summary>
+    internal void CopyScriptsFrom(ModernSpawnerEntry source)
+    {
+        OnSpawnScript = source._onSpawnScript;
+        OnDespawnScript = source._onDespawnScript;
+        OnSpawnScriptEditor = source._onSpawnScriptEditor;
+        OnDeathScriptEditor = source._onDeathScriptEditor;
+    }
+
+    private void StoreScript(EntryScriptHook hook, string source, string editor)
+    {
+        switch (hook)
+        {
+            case EntryScriptHook.Spawn:
+                {
+                    OnSpawnScript = source;
+                    OnSpawnScriptEditor = editor;
+                    break;
+                }
+            case EntryScriptHook.Death:
+                {
+                    OnDespawnScript = source;
+                    OnDeathScriptEditor = editor;
+                    break;
+                }
+            default:
+                {
+                    throw new ArgumentOutOfRangeException(nameof(hook));
+                }
+        }
+    }
 }

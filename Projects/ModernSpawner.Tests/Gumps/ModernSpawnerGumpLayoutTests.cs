@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Gumps;
+using Server.Mobiles;
 using Server.Engines.ModernSpawner.Preview;
 using Xunit;
 
@@ -108,6 +112,334 @@ public class ModernSpawnerGumpLayoutTests
         }
         finally
         {
+            spawner.Delete();
+        }
+    }
+
+    // --- Script fields save through the checked setters and report compile errors (D4 task 10) ---
+
+    private const string GoodScript = "spawner.Notes = \"one\"";
+    private const string BadScript = "spawner.Notes = ";
+
+    private static ModernSpawner PlaceSpawner(string name = "Rabbit")
+    {
+        var spawner = new ModernSpawner(1, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), 0, default, name);
+        spawner.MoveToWorld(Location, Map.Felucca);
+        return spawner;
+    }
+
+    private static PlayerMobile NewGameMaster() => new() { Name = "gm", AccessLevel = AccessLevel.GameMaster };
+
+    private static void WithRelay(IReadOnlyList<(int Id, string Text)> fields, Action<RelayInfo> run)
+    {
+        var ids = new ushort[fields.Count];
+        var ranges = new Range[fields.Count];
+        var block = new List<byte>();
+        for (var i = 0; i < fields.Count; i++)
+        {
+            var bytes = Encoding.BigEndianUnicode.GetBytes(fields[i].Text);
+            ids[i] = (ushort)fields[i].Id;
+            ranges[i] = new Range(block.Count, block.Count + bytes.Length);
+            block.AddRange(bytes);
+        }
+
+        run(new RelayInfo(0, ReadOnlySpan<int>.Empty, ids, ranges, block.ToArray()));
+    }
+
+    [Fact]
+    public void ScriptsGump_InvalidScript_KeepsOldAndReports()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        try
+        {
+            Assert.True(spawner.TrySetScript(SpawnerScriptHook.Activate, GoodScript, gm, out _));
+
+            var messages = new List<string>();
+            var saved = true;
+            // Fields: 0 Activate (bad), 1 Deactivate (good), 2 BeforeSpawn (unchanged empty), 3 AfterSpawn (bad).
+            WithRelay(
+                [(0, BadScript), (1, GoodScript), (2, ""), (3, "if")],
+                info => saved = new ScriptsConfigGump(spawner).SaveScripts(gm, info, messages.Add)
+            );
+
+            Assert.False(saved);
+            Assert.Equal(GoodScript, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Equal(GoodScript, spawner.GetScriptSource(SpawnerScriptHook.Deactivate));
+            Assert.Null(spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn));
+            Assert.Equal(2, messages.Count);
+            Assert.StartsWith("OnActivate: ", messages[0]);
+            Assert.Matches(@"\(line \d+, column \d+\)$", messages[0]);
+            Assert.StartsWith("OnAfterSpawn: ", messages[1]);
+        }
+        finally
+        {
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ScriptsGump_ValidScripts_SaveWithoutReports()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        try
+        {
+            var messages = new List<string>();
+            var saved = false;
+            WithRelay(
+                [(0, GoodScript)],
+                info => saved = new ScriptsConfigGump(spawner).SaveScripts(gm, info, messages.Add)
+            );
+
+            Assert.True(saved);
+            Assert.Empty(messages);
+            Assert.Equal(GoodScript, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+        }
+        finally
+        {
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ScriptsGump_UnchangedField_IsNotResaved()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            Assert.True(spawner.TrySetScript(SpawnerScriptHook.Activate, GoodScript, gm, out _));
+            lines.Clear();
+
+            WithRelay([(0, $"  {GoodScript}  ")], info => new ScriptsConfigGump(spawner).SaveScripts(gm, info));
+
+            Assert.Empty(lines);
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    public static TheoryData<string> UnrepresentableSources() =>
+    [
+        "spawner.Notes = \"one\"\nspawner.Notes = \"two\"",
+        "spawner.Notes = \"one\"\r\nspawner.Notes = \"two\"",
+        "spawner.Notes = \"" + new string('x', 240) + "\""
+    ];
+
+    [Theory]
+    [MemberData(nameof(UnrepresentableSources))]
+    public void ScriptsGump_UnrepresentableImportedSource_IsReadOnly_AndSurvivesOk(string imported)
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            spawner.SetScriptFromImport(SpawnerScriptHook.Activate, imported, "file/0x1");
+            lines.Clear();
+
+            var layout = GumpLayout.Compile(new ScriptsConfigGump(spawner));
+            Assert.DoesNotContain(layout.Strings, s => s.Contains("spawner.Notes = \"two\"") || s.Length > 239);
+            Assert.Contains(layout.Strings, s => s.Contains("edit via import"));
+            Assert.Empty(layout.FindProblems());
+
+            // Whatever a client sends for the field, an OK leaves the imported source alone.
+            WithRelay(
+                [(0, imported.Split('\n')[0].TrimEnd('\r')), (1, ""), (2, ""), (3, "")],
+                info => Assert.True(new ScriptsConfigGump(spawner).SaveScripts(gm, info))
+            );
+
+            Assert.Empty(lines);
+            Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Equal("import:file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ScriptsGump_ImportedTrailingWhitespace_UneditedField_IsNotResaved()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            var imported = $"{GoodScript}   ";
+            spawner.SetScriptFromImport(SpawnerScriptHook.Activate, imported, "file/0x1");
+            lines.Clear();
+
+            // The client sends back exactly what the field was rendered with.
+            WithRelay([(0, imported)], info => new ScriptsConfigGump(spawner).SaveScripts(gm, info));
+
+            Assert.Empty(lines);
+            Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Equal("import:file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void EntryGumps_MultiLineImportedSource_SurvivesOk()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            const string imported = "target.Name = \"a\"\ntarget.Hue = 5";
+            var entry = spawner.ModernEntries[0];
+            entry.SetScriptFromImport(EntryScriptHook.Spawn, imported, "file/0x1");
+            entry.SetScriptFromImport(EntryScriptHook.Death, imported, "file/0x1");
+            lines.Clear();
+
+            var main = GumpLayout.Compile(new ModernSpawnerGump(spawner, entry));
+            var wizard = GumpLayout.Compile(new SpawnerEntryWizardGump(spawner, entry));
+            Assert.Contains(main.Strings, s => s.Contains("edit via import"));
+            Assert.Contains(wizard.Strings, s => s.Contains("edit via import"));
+            Assert.Empty(main.FindProblems());
+            Assert.Empty(wizard.FindProblems());
+
+            WithRelay(
+                [(0, "rabbit"), (1, "1"), (2, "100"), (3, ""), (4, ""), (5, "target.Name = \"a\"")],
+                info => new ModernSpawnerGump(spawner).CreateArray(info, gm)
+            );
+            WithRelay(
+                [(5, "target.Name = \"a\""), (6, "target.Name = \"a\"")],
+                info => new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm)
+            );
+
+            Assert.Empty(lines);
+            Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Spawn));
+            Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Death));
+            Assert.Equal("import:file/0x1", entry.GetScriptEditor(EntryScriptHook.Spawn));
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void EntryGump_InvalidSpawnScript_KeepsOldAndReports()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        try
+        {
+            var entry = spawner.ModernEntries[0];
+            Assert.True(entry.TrySetScript(EntryScriptHook.Spawn, "target.Name = \"old\"", gm, out _));
+
+            var messages = new List<string>();
+            // Row 0: name, max count, probability, params, props, OnSpawn.
+            WithRelay(
+                [(0, "rabbit"), (1, "1"), (2, "100"), (3, ""), (4, ""), (5, "target.Name = ")],
+                info => new ModernSpawnerGump(spawner).CreateArray(info, gm, messages.Add)
+            );
+
+            Assert.Equal("target.Name = \"old\"", entry.GetScriptSource(EntryScriptHook.Spawn));
+            var message = Assert.Single(messages);
+            Assert.StartsWith("OnSpawn: ", message);
+        }
+        finally
+        {
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void EntryGump_NewEntryWithInvalidScript_IsNotCreated()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        try
+        {
+            var before = spawner.ModernEntries.Count;
+            var messages = new List<string>();
+            // Row 1 is past the existing entry, so it would create one.
+            WithRelay(
+                [(8, "rabbit"), (9, "1"), (10, "100"), (11, ""), (12, ""), (13, "target.Name = ")],
+                info => new ModernSpawnerGump(spawner).CreateArray(info, gm, messages.Add)
+            );
+
+            Assert.Equal(before, spawner.ModernEntries.Count);
+            Assert.StartsWith("OnSpawn: ", Assert.Single(messages));
+        }
+        finally
+        {
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void EntryWizard_InvalidDespawnScript_KeepsOldAndReports()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        try
+        {
+            var entry = spawner.ModernEntries[0];
+            Assert.True(entry.TrySetScript(EntryScriptHook.Death, "target.Name = \"old\"", gm, out _));
+
+            var messages = new List<string>();
+            var saved = true;
+            // The wizard's OnSpawn field is id 5 and OnDespawn is id 6.
+            WithRelay(
+                [(5, "target.Name = \"new\""), (6, "target.Name = ")],
+                info => saved = new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm, messages.Add)
+            );
+
+            Assert.False(saved);
+            Assert.Equal("target.Name = \"new\"", entry.GetScriptSource(EntryScriptHook.Spawn));
+            Assert.Equal("target.Name = \"old\"", entry.GetScriptSource(EntryScriptHook.Death));
+            Assert.StartsWith("OnDespawn: ", Assert.Single(messages));
+        }
+        finally
+        {
+            gm.Delete();
             spawner.Delete();
         }
     }

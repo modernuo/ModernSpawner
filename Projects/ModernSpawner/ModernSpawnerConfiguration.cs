@@ -1,3 +1,4 @@
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Triggers;
 using Server.Engines.Spawners;
 using Server.Mobiles;
@@ -16,8 +17,14 @@ public static class ModernSpawnerConfiguration
     /// </summary>
     public static void Configure()
     {
+        // Shard access settings (modernSpawner.access.*, modernSpawner.audit.*).
+        ModernSpawnerAccess.Configure();
+
         // Skill triggers listen on SkillEvents.SkillUsed; nothing else subscribes for them.
         ModernSpawnerEvents.Configure();
+
+        // Script actions (spec §5.4); the pure built-ins register themselves.
+        ScriptActions.Configure();
 
         // Pre-warm the property accessor cache for common types.
         // This eliminates the first-access compilation cost during gameplay.

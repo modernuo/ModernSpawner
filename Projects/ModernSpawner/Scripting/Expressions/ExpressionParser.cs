@@ -1,27 +1,37 @@
 using System;
 using System.Collections.Generic;
+using Server.Engines.ModernSpawner.Scripting.Language;
 
 namespace Server.Engines.ModernSpawner.Scripting.Expressions;
 
 /// <summary>
 /// Recursive descent parser for expressions.
-/// Operator precedence (lowest to highest):
-///   1. if-then-else
-///   2. or
-///   3. and
-///   4. comparison (==, !=, <, >, <=, >=)
+/// Operator precedence follows Lua (lowest to highest):
+///   1. or
+///   2. and
+///   3. comparison (==, ~=, &lt;, &gt;, &lt;=, &gt;=)
+///   4. concatenation (..), right-associative
 ///   5. addition (+, -)
 ///   6. multiplication (*, /)
 ///   7. unary (not, -)
 ///   8. call/property access
 ///   9. primary (literals, identifiers, parentheses)
+/// Lua has no inline <c>if</c> expression; <c>a and b or c</c> replaces it.
+/// Nesting deeper than <see cref="MaxNestingDepth" /> is a parse error rather than a stack overflow.
 /// </summary>
 public class ExpressionParser
 {
+    /// <summary>The deepest nesting of expressions (and, in a script, blocks) the parser accepts.</summary>
+    public const int MaxNestingDepth = 64;
+
     private readonly List<Token> _tokens;
     private int _current;
+    private int _depth;
 
     public List<string> Errors { get; } = [];
+
+    /// <summary>The parse errors with their source positions and without the legacy position prefix.</summary>
+    internal List<ScriptError> ScriptErrors { get; } = [];
 
     public ExpressionParser(List<Token> tokens)
     {
@@ -37,6 +47,7 @@ public class ExpressionParser
             if (!IsAtEnd())
             {
                 Errors.Add($"Unexpected token at position {Current().Position}: '{Current().Lexeme}'");
+                ScriptErrors.Add(new ScriptError($"unexpected '{Current().Lexeme}'", Current().Line, Current().Column));
             }
 
             return expr;
@@ -48,27 +59,15 @@ public class ExpressionParser
         }
     }
 
-    private ExpressionNode ParseExpression()
-    {
-        return ParseConditional();
-    }
-
     /// <summary>
-    /// if condition then value else value
+    /// Parses one expression starting at the current token, leaving the parser on the token after it.
     /// </summary>
-    private ExpressionNode ParseConditional()
+    private protected ExpressionNode ParseExpression()
     {
-        if (Match(TokenType.If))
-        {
-            var condition = ParseOr();
-            Consume(TokenType.Then, "Expected 'then' after if condition");
-            var thenBranch = ParseOr();
-            Consume(TokenType.Else, "Expected 'else' after then branch");
-            var elseBranch = ParseConditional(); // Right-associative
-            return new ConditionalExpression(condition, thenBranch, elseBranch);
-        }
-
-        return ParseOr();
+        EnterNesting();
+        var expr = ParseOr();
+        ExitNesting();
+        return expr;
     }
 
     /// <summary>
@@ -80,8 +79,9 @@ public class ExpressionParser
 
         while (Match(TokenType.Or))
         {
+            var op = Previous();
             var right = ParseAnd();
-            left = new BinaryExpression(left, TokenType.Or, right);
+            left = At(new BinaryExpression(left, TokenType.Or, right), op);
         }
 
         return left;
@@ -96,27 +96,47 @@ public class ExpressionParser
 
         while (Match(TokenType.And))
         {
+            var op = Previous();
             var right = ParseComparison();
-            left = new BinaryExpression(left, TokenType.And, right);
+            left = At(new BinaryExpression(left, TokenType.And, right), op);
         }
 
         return left;
     }
 
     /// <summary>
-    /// expr (==|!=|<|>|<=|>=) expr
+    /// expr (==|~=|<|>|<=|>=) expr
     /// </summary>
     private ExpressionNode ParseComparison()
     {
-        var left = ParseAddition();
+        var left = ParseConcat();
 
         while (MatchAny(TokenType.Equal, TokenType.NotEqual,
                         TokenType.Less, TokenType.LessEqual,
                         TokenType.Greater, TokenType.GreaterEqual))
         {
-            var op = Previous().Type;
-            var right = ParseAddition();
-            left = new BinaryExpression(left, op, right);
+            var op = Previous();
+            var right = ParseConcat();
+            left = At(new BinaryExpression(left, op.Type, right), op);
+        }
+
+        return left;
+    }
+
+    /// <summary>
+    /// expr .. expr (right-associative, as in Lua)
+    /// </summary>
+    private ExpressionNode ParseConcat()
+    {
+        var left = ParseAddition();
+
+        if (Match(TokenType.Concat))
+        {
+            var op = Previous();
+            EnterNesting();
+            var right = ParseConcat();
+            ExitNesting();
+            return At(new BinaryExpression(left, TokenType.Concat, right), op);
         }
 
         return left;
@@ -131,9 +151,15 @@ public class ExpressionParser
 
         while (MatchAny(TokenType.Plus, TokenType.Minus))
         {
-            var op = Previous().Type;
+            var op = Previous();
             var right = ParseMultiplication();
-            left = new BinaryExpression(left, op, right);
+
+            if (op.Type == TokenType.Plus && left is StringLiteralExpression && right is StringLiteralExpression)
+            {
+                throw Error(op, "'+' does not join strings; use '..'");
+            }
+
+            left = At(new BinaryExpression(left, op.Type, right), op);
         }
 
         return left;
@@ -148,9 +174,9 @@ public class ExpressionParser
 
         while (MatchAny(TokenType.Star, TokenType.Slash))
         {
-            var op = Previous().Type;
+            var op = Previous();
             var right = ParseUnary();
-            left = new BinaryExpression(left, op, right);
+            left = At(new BinaryExpression(left, op.Type, right), op);
         }
 
         return left;
@@ -163,14 +189,20 @@ public class ExpressionParser
     {
         if (Match(TokenType.Not))
         {
+            var op = Previous();
+            EnterNesting();
             var operand = ParseUnary();
-            return new UnaryExpression(TokenType.Not, operand);
+            ExitNesting();
+            return At(new UnaryExpression(TokenType.Not, operand), op);
         }
 
         if (Match(TokenType.Minus))
         {
+            var op = Previous();
+            EnterNesting();
             var operand = ParseUnary();
-            return new UnaryExpression(TokenType.Minus, operand);
+            ExitNesting();
+            return At(new UnaryExpression(TokenType.Minus, operand), op);
         }
 
         return ParseCall();
@@ -179,7 +211,7 @@ public class ExpressionParser
     /// <summary>
     /// primary ((...) | .property)*
     /// </summary>
-    private ExpressionNode ParseCall()
+    private protected ExpressionNode ParseCall()
     {
         var expr = ParsePrimary();
 
@@ -187,35 +219,25 @@ public class ExpressionParser
         {
             if (Match(TokenType.LeftParen))
             {
-                // Function call
-                if (expr is not PropertyAccessExpression propExpr)
+                // Function call: only a bare name can be called; the binder resolves it to a function.
+                if (expr is not PropertyAccessExpression { PropertyPath.Count: 0 } propExpr)
                 {
-                    throw Error("Can only call functions");
-                }
-
-                var funcName = propExpr.ObjectName;
-                if (propExpr.PropertyPath.Count > 0)
-                {
-                    funcName = string.Join(".", propExpr.PropertyPath);
+                    throw Error(Previous(), "only a function name can be called");
                 }
 
                 var args = ParseArguments();
                 Consume(TokenType.RightParen, "Expected ')' after function arguments");
-                expr = new FunctionCallExpression(funcName, args);
+                expr = new FunctionCallExpression(propExpr.ObjectName, args.ToArray())
+                {
+                    Line = propExpr.Line, Column = propExpr.Column
+                };
             }
             else if (Match(TokenType.Dot))
             {
-                // Property access continuation
+                // A name's whole path is read in ParsePrimary, so a '.' here follows a call or a group, which
+                // have no properties.
                 var name = Consume(TokenType.Identifier, "Expected property name after '.'");
-                if (expr is PropertyAccessExpression propAccess)
-                {
-                    propAccess.PropertyPath.Add(name.Lexeme);
-                }
-                else
-                {
-                    // Can't access properties on non-property expressions
-                    throw Error($"Cannot access property '{name.Lexeme}' on expression");
-                }
+                throw Error(name, $"Cannot access property '{name.Lexeme}' on expression");
             }
             else
             {
@@ -246,33 +268,42 @@ public class ExpressionParser
     /// </summary>
     private ExpressionNode ParsePrimary()
     {
-        // Boolean literals - use optimized typed expression
+        // Lua has no inline if; 'a and b or c' replaces it.
+        if (Check(TokenType.If))
+        {
+            throw Error("'if' is a statement, not an expression; use 'a and b or c'");
+        }
+
         if (Match(TokenType.True))
         {
-            return new BooleanLiteralExpression(true);
+            return At(new BooleanLiteralExpression(true), Previous());
         }
 
         if (Match(TokenType.False))
         {
-            return new BooleanLiteralExpression(false);
+            return At(new BooleanLiteralExpression(false), Previous());
         }
 
-        // Number literal - use factory to get optimized typed expression
+        if (Match(TokenType.Nil))
+        {
+            return At(new NilLiteralExpression(), Previous());
+        }
+
         if (Match(TokenType.Number))
         {
-            return LiteralExpression.Create(Previous().Value);
+            return At(new DoubleLiteralExpression((double)Previous().Value), Previous());
         }
 
-        // String literal - use optimized typed expression for consistency
         if (Match(TokenType.String))
         {
-            return new StringLiteralExpression(Previous().Value as string);
+            return At(new StringLiteralExpression(Previous().Value as string), Previous());
         }
 
-        // Identifier (variable, property access, or function name)
+        // Identifier (root, property access, or function name)
         if (Match(TokenType.Identifier))
         {
-            var name = Previous().Lexeme;
+            var nameToken = Previous();
+            var name = nameToken.Lexeme;
             var path = new List<string>();
 
             // Check for property path (identifier.property.property...)
@@ -282,30 +313,48 @@ public class ExpressionParser
                 path.Add(prop.Lexeme);
             }
 
-            // Check if this is a function call
-            if (Check(TokenType.LeftParen) && path.Count == 0)
+            // A function name is returned as a property access too; ParseCall turns it into the call.
+            if (Check(TokenType.LeftParen))
             {
-                // It's a function call, return as property access and let ParseCall handle it
-                return new PropertyAccessExpression(name, path);
+                return At(new PropertyAccessExpression(name, path), nameToken);
             }
 
-            return new PropertyAccessExpression(name, path);
+            return At(ResolveName(nameToken, path), nameToken);
         }
 
         // Grouped expression
         if (Match(TokenType.LeftParen))
         {
+            var paren = Previous();
             var expr = ParseExpression();
             Consume(TokenType.RightParen, "Expected ')' after expression");
-            return new GroupExpression(expr);
+            return At(new GroupExpression(expr), paren);
         }
 
         throw Error($"Expected expression, got '{Current().Lexeme}'");
     }
 
+    /// <summary>
+    /// Resolves a name that is not called: a root, optionally followed by a property path. A script parser
+    /// overrides this to bind locals and reject unknown names; on its own, an unknown name fails at run time.
+    /// </summary>
+    private protected virtual ExpressionNode ResolveName(Token name, List<string> path) =>
+        new PropertyAccessExpression(name.Lexeme, path);
+
+    /// <summary>Enters one nesting level; past <see cref="MaxNestingDepth" /> this is a parse error.</summary>
+    private protected void EnterNesting()
+    {
+        if (++_depth > MaxNestingDepth)
+        {
+            throw Error("expression nested too deeply");
+        }
+    }
+
+    private protected void ExitNesting() => _depth--;
+
     // Helper methods
 
-    private bool Match(TokenType type)
+    private protected bool Match(TokenType type)
     {
         if (Check(type))
         {
@@ -315,7 +364,7 @@ public class ExpressionParser
         return false;
     }
 
-    private bool MatchAny(params TokenType[] types)
+    private protected bool MatchAny(params TokenType[] types)
     {
         foreach (var type in types)
         {
@@ -328,37 +377,46 @@ public class ExpressionParser
         return false;
     }
 
-    private bool Check(TokenType type)
+    private protected bool Check(TokenType type)
     {
         if (IsAtEnd()) return false;
         return Current().Type == type;
     }
 
-    private Token Advance()
+    private protected Token Advance()
     {
         if (!IsAtEnd()) _current++;
         return Previous();
     }
 
-    private Token Consume(TokenType type, string message)
+    private protected Token Consume(TokenType type, string message)
     {
         if (Check(type)) return Advance();
         throw Error(message);
     }
 
-    private Token Current() => _tokens[_current];
-    private Token Previous() => _tokens[_current - 1];
-    private bool IsAtEnd() => Current().Type == TokenType.EndOfInput;
+    private protected Token Current() => _tokens[_current];
+    private protected Token Previous() => _tokens[_current - 1];
+    private protected bool IsAtEnd() => Current().Type == TokenType.EndOfInput;
 
-    private ParseException Error(string message)
+    private protected static T At<T>(T node, Token token) where T : ExpressionNode
     {
-        var token = Current();
+        node.Line = token.Line;
+        node.Column = token.Column;
+        return node;
+    }
+
+    private protected ParseException Error(string message) => Error(Current(), message);
+
+    private protected ParseException Error(Token token, string message)
+    {
         var fullMessage = $"[Position {token.Position}] {message}";
         Errors.Add(fullMessage);
+        ScriptErrors.Add(new ScriptError(message, token.Line, token.Column));
         return new ParseException(fullMessage);
     }
 
-    private class ParseException : Exception
+    private protected sealed class ParseException : Exception
     {
         public ParseException(string message) : base(message) { }
     }
