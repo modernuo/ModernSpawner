@@ -14,7 +14,9 @@ public class SpawnerSettingsGump : DynamicGump
 
     // Layout constants
     private const int Width = 400;
-    private const int Height = 480;
+    private const int Height = 430;
+    private const int TabY = 35;
+    private const int ContentY = TabY + 35;
     private const int LabelX = 20;
     private const int InputX = 150;
     private const int RowHeight = 25;
@@ -43,9 +45,14 @@ public class SpawnerSettingsGump : DynamicGump
 
     public override bool Singleton => true;
 
-    public SpawnerSettingsGump(ModernSpawner spawner) : base(50, 50)
+    private readonly bool _openOnBehavior;
+
+    /// <param name="spawner">The spawner to edit.</param>
+    /// <param name="openOnBehavior">Open on the Behavior tab, so a toggle there re-opens where it was pressed.</param>
+    public SpawnerSettingsGump(ModernSpawner spawner, bool openOnBehavior = false) : base(50, 50)
     {
         _spawner = spawner;
+        _openOnBehavior = openOnBehavior;
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
@@ -59,7 +66,54 @@ public class SpawnerSettingsGump : DynamicGump
         // Title
         builder.AddHtml(0, 10, Width, 20, "Spawner Settings", "#FFEA00", align: TextAlignment.Center);
 
-        var y = 40;
+        // --- Footer Buttons (page 0: shown on both tabs) ---
+        builder.AddButton(Width - 160, Height - 35, 0xFB7, 0xFB9, ButtonId_Save);
+        builder.AddLabel(Width - 125, Height - 32, 0x384, "Save");
+
+        builder.AddButton(Width - 80, Height - 35, 0xFB1, 0xFB3, ButtonId_Cancel);
+        builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
+
+        // The client opens on page 1, so the tab to open on is emitted as page 1.
+        var generalPage = _openOnBehavior ? 2 : 1;
+        var behaviorPage = _openOnBehavior ? 1 : 2;
+
+        if (_openOnBehavior)
+        {
+            builder.AddPage(behaviorPage);
+            AddTabs(ref builder, generalPage, behaviorPage, false);
+            BuildBehaviorTab(ref builder);
+
+            builder.AddPage(generalPage);
+            AddTabs(ref builder, generalPage, behaviorPage, true);
+            BuildGeneralTab(ref builder);
+        }
+        else
+        {
+            builder.AddPage(generalPage);
+            AddTabs(ref builder, generalPage, behaviorPage, true);
+            BuildGeneralTab(ref builder);
+
+            builder.AddPage(behaviorPage);
+            AddTabs(ref builder, generalPage, behaviorPage, false);
+            BuildBehaviorTab(ref builder);
+        }
+    }
+
+    // Drawn on each page so the current tab's label is highlighted; switching tabs is client-side.
+    private static void AddTabs(ref DynamicGumpBuilder builder, int generalPage, int behaviorPage, bool generalActive)
+    {
+        builder.AddButton(LabelX, TabY, 0xFA5, 0xFA7, 0, GumpButtonType.Page, generalPage);
+        builder.AddLabel(LabelX + 35, TabY + 3, generalActive ? 0x35 : 0x384, "General");
+
+        builder.AddButton(LabelX + 130, TabY, 0xFA5, 0xFA7, 0, GumpButtonType.Page, behaviorPage);
+        builder.AddLabel(LabelX + 165, TabY + 3, generalActive ? 0x384 : 0x35, "Behavior & Actions");
+
+        builder.AddImageTiled(LabelX, TabY + 26, Width - LabelX * 2, 2, 0xA40);
+    }
+
+    private void BuildGeneralTab(ref DynamicGumpBuilder builder)
+    {
+        var y = ContentY;
 
         // --- Basic Info Section ---
         builder.AddHtml(LabelX, y, 200, 20, "Basic Information", "#00BFFF");
@@ -143,7 +197,11 @@ public class SpawnerSettingsGump : DynamicGump
         builder.AddImageTiled(InputX, y - 2, 60, 22, 0xA40);
         builder.AddImageTiled(InputX + 1, y - 1, 58, 20, 0xBBC);
         builder.AddTextEntry(InputX + 4, y - 1, 53, 20, 0, TextId_MaxZDelta, $"{_spawner.MaxZDelta}");
-        y += RowHeight + 5;
+    }
+
+    private void BuildBehaviorTab(ref DynamicGumpBuilder builder)
+    {
+        var y = ContentY;
 
         // --- Behavior Section ---
         builder.AddHtml(LabelX, y, 200, 20, "Behavior Options", "#00BFFF");
@@ -202,13 +260,6 @@ public class SpawnerSettingsGump : DynamicGump
         // Export button
         builder.AddButton(LabelX, y, 0xFA5, 0xFA7, ButtonId_Export);
         builder.AddLabel(LabelX + 35, y + 3, 0x384, "Export to File...");
-
-        // --- Footer Buttons ---
-        builder.AddButton(Width - 160, Height - 35, 0xFB7, 0xFB9, ButtonId_Save);
-        builder.AddLabel(Width - 125, Height - 32, 0x384, "Save");
-
-        builder.AddButton(Width - 80, Height - 35, 0xFB1, 0xFB3, ButtonId_Cancel);
-        builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
     }
 
     public override void OnResponse(NetState state, in RelayInfo info)
@@ -219,6 +270,7 @@ public class SpawnerSettingsGump : DynamicGump
         }
 
         var from = state.Mobile;
+        var openOnBehavior = false;
 
         switch (info.ButtonID)
         {
@@ -230,24 +282,34 @@ public class SpawnerSettingsGump : DynamicGump
                 from.SendMessage("Spawner settings saved.");
                 return;
 
+            // A toggle applies at once and re-sends the gump; the text fields are applied with it,
+            // otherwise the re-sent gump would show their old values and discard what was typed.
             case ButtonId_ToggleRunning:
+                SaveSettings(info);
                 _spawner.Running = !_spawner.Running;
                 break;
 
             case ButtonId_ToggleSmartPos:
+                SaveSettings(info);
                 _spawner.UseSmartPositioning = !_spawner.UseSmartPositioning;
+                openOnBehavior = true;
                 break;
 
             case ButtonId_ToggleReturnIdle:
+                SaveSettings(info);
                 _spawner.ReturnToSpawnOnIdle = !_spawner.ReturnToSpawnOnIdle;
+                openOnBehavior = true;
                 break;
 
             case ButtonId_ToggleGroup:
+                SaveSettings(info);
                 _spawner.Group = !_spawner.Group;
                 break;
 
             case ButtonId_ToggleReturnDeactivate:
+                SaveSettings(info);
                 _spawner.ReturnOnDeactivate = !_spawner.ReturnOnDeactivate;
+                openOnBehavior = true;
                 break;
 
             case ButtonId_Triggers:
@@ -267,7 +329,7 @@ public class SpawnerSettingsGump : DynamicGump
         }
 
         // Re-send the gump to show updated toggle states
-        from.SendGump(new SpawnerSettingsGump(_spawner));
+        from.SendGump(new SpawnerSettingsGump(_spawner, openOnBehavior));
     }
 
     private void SaveSettings(RelayInfo info)

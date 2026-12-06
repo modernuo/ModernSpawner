@@ -26,7 +26,7 @@ pull requests; until a PR merges, the submodule may be pinned to that PR's head 
 
 ```sh
 dotnet build ModernSpawner.slnx            # builds ModernUO Server/UOContent from the submodule too
-dotnet test Projects/ModernSpawner.Tests   # 599 tests; the lifecycle collection boots a ModernUO test server
+dotnet test Projects/ModernSpawner.Tests   # 623 tests; the lifecycle collection boots a ModernUO test server
 dotnet build -c Analyze                    # analyzers + Rules.ruleset
 ```
 
@@ -39,6 +39,17 @@ and run in a `DisableParallelization` xunit collection; use that fixture for any
 live spawner rather than standing up World/Core state by hand. The 12k-spawner trigger perf harness
 (`Projects/ModernSpawner.Tests/Perf/TriggerPerfHarness.cs`) is part of that count but is a no-op unless
 `MODERNSPAWNER_PERF=1` is set, so the default run stays sub-second.
+
+### Gump verification
+
+Gumps are checked in two layers. `Projects/ModernSpawner.Tests/Gumps/` decodes each gump's 0xDD packet
+(`GumpLayout.FindProblems()`) for every scenario in `Projects/ModernSpawner.Preview/GumpPreviewScenarios.cs`:
+elements outside the frame, colliding reply or text-entry ids, page buttons to missing pages, empty pages.
+For a visual check, `[GumpPreview <gump> <scenario>` opens any scenario on a live server.
+`Projects/ModernSpawner.DevServer` runs a local test shard under `dotnet watch` (output goes to
+`bin/shard` when `TestShardDir` is set), so a saved gump edit shows up at the next `[GumpPreview`.
+The scripts that stage that shard and screenshot it with a client are machine-specific and kept
+out of the repo (`tools/` is gitignored).
 
 ## Rules
 

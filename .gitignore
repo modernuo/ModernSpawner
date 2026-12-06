@@ -20,3 +20,7 @@
 /.claude
 
 .DS_Store
+
+# Local test shard and machine-specific dev scripts
+/tools/
+/.testshard/

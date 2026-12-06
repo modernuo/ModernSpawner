@@ -5,6 +5,16 @@
       Directory.Build.props walking up from each project, so the ModernUO submodule
       keeps its own build settings.
     -->
+    <!--
+      The hot-reload test shard (its launcher sets TestShardDir in the environment) gets its own
+      output, so the DLLs the running server holds open never block `dotnet build` / `dotnet test`.
+    -->
+    <PropertyGroup Condition="'$(TestShardDir)' != ''">
+        <BaseOutputPath>bin\shard\</BaseOutputPath>
+        <BaseIntermediateOutputPath>obj\shard\</BaseIntermediateOutputPath>
+        <!-- The regular obj\ and bin\ are no longer the base paths here; keep their generated sources out. -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
+    </PropertyGroup>
     <PropertyGroup>
         <Authors>Kamron Batman</Authors>
         <Company>ModernUO</Company>

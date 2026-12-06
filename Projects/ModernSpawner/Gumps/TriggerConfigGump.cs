@@ -18,8 +18,10 @@ public class TriggerConfigGump : DynamicGump
 
     // Layout constants
     private const int Width = 450;
-    private const int Height = 400;
+    private const int Height = 465;
     private const int TriggersPerPage = 5;
+    private const int TriggerRowHeight = 25;
+    private const int PagerHeight = 30;
 
     // Text entry IDs
     private const int TextId_ProximityRange = 100;
@@ -83,6 +85,10 @@ public class TriggerConfigGump : DynamicGump
         builder.AddHtml(20, y, 200, 20, "Active Triggers", "#00BFFF");
         y += 25;
 
+        // The list and its pager get a fixed area, so the add section below sits in the same place
+        // however many triggers there are.
+        var addSectionY = y + TriggersPerPage * TriggerRowHeight + PagerHeight + 10;
+
         var triggers = GetTriggerList();
         var startIndex = _page * TriggersPerPage;
         var endIndex = Math.Min(startIndex + TriggersPerPage, triggers.Count);
@@ -105,7 +111,7 @@ public class TriggerConfigGump : DynamicGump
                 var sb = ValueStringBuilder.Create();
                 FormatTriggerDisplay(trigger.Text, ref sb);
                 builder.AddHtml(55, y + 3, Width - 100, 20, sb.AsSpan(), "#F4F4F4");
-                y += 25;
+                y += TriggerRowHeight;
                 sb.Dispose();
             }
         }
@@ -113,7 +119,7 @@ public class TriggerConfigGump : DynamicGump
         // Pagination
         if (triggers.Count > TriggersPerPage)
         {
-            y += 5;
+            y = addSectionY - 10 - PagerHeight + 5;
             if (_page > 0)
             {
                 builder.AddButton(150, y, 0x15E3, 0x15E7, ButtonId_PrevPage);
@@ -125,11 +131,9 @@ public class TriggerConfigGump : DynamicGump
             {
                 builder.AddButton(250, y, 0x15E1, 0x15E5, ButtonId_NextPage);
             }
-
-            y += 25;
         }
 
-        y += 10;
+        y = addSectionY;
 
         // --- Add New Trigger Section ---
         builder.AddHtml(20, y, 200, 20, "Add New Trigger", "#00BFFF");
@@ -192,6 +196,7 @@ public class TriggerConfigGump : DynamicGump
         if (string.IsNullOrEmpty(definition))
         {
             sb.Append("Unknown trigger");
+            return;
         }
 
         var span = definition.AsSpan();
@@ -262,15 +267,63 @@ public class TriggerConfigGump : DynamicGump
             return;
         }
 
+        // The remaining types are described from their parsed form: the speech keyword is stored base64,
+        // and kill/skill definitions carry several positional fields. A render parses a handful at most.
         if (triggerType.InsensitiveEquals("speech"))
         {
-            Span<Range> parts = stackalloc Range[3];
-            var count = span.Split(parts, ':');
-            var keyword = count > 1 ? span[parts[1]] : "unknown";
+            var speech = SpeechTrigger.Parse(definition);
             sb.Append("Speech: \"");
-            sb.Append(keyword);
-            sb.Append('"');
+            sb.Append(speech.Keyword);
+            sb.Append("\" within ");
+            sb.Append(speech.Range);
+            sb.Append(" tiles");
+            return;
         }
+
+        if (triggerType.InsensitiveEquals("kill"))
+        {
+            var kill = KillTrigger.Parse(definition);
+            sb.Append("Kill: ");
+            sb.Append(kill.RequiredKills);
+            sb.Append(kill.RequiredKills == 1 ? " kill" : " kills");
+            if (!string.IsNullOrEmpty(kill.FilterType) && !kill.FilterType.InsensitiveEquals("any"))
+            {
+                sb.Append(" of ");
+                sb.Append(kill.FilterType);
+            }
+
+            if (kill.RequireAllDead)
+            {
+                sb.Append(", all spawns dead");
+            }
+            return;
+        }
+
+        if (triggerType.InsensitiveEquals("skill"))
+        {
+            var skill = SkillTrigger.Parse(definition);
+            if (skill == null)
+            {
+                // Malformed: show it as written.
+                sb.Append(definition);
+                return;
+            }
+
+            sb.Append("Skill: ");
+            sb.Append(skill.AnySkill ? "any skill" : skill.TargetSkill.ToString());
+            if (skill.Outcome != SkillOutcome.Any)
+            {
+                sb.Append(skill.Outcome == SkillOutcome.Success ? " (success)" : " (failure)");
+            }
+
+            sb.Append(" within ");
+            sb.Append(skill.Range);
+            sb.Append(" tiles");
+            return;
+        }
+
+        // A type this gump does not describe: show the definition rather than a blank row.
+        sb.Append(definition);
     }
 
     public override void OnResponse(NetState state, in RelayInfo info)

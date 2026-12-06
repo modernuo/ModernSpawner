@@ -95,7 +95,7 @@ public class ConditionBuilderGump : DynamicGump
 
         // Info text
         builder.AddHtml(20, y, Width - 40, 30,
-            "Build conditions visually. Click buttons to add condition parts, then Apply to generate the expression.",
+            "Add parts with the buttons below, then Apply to build the expression.",
             "#C0C0C0");
         y += 40;
 
