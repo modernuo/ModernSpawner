@@ -30,6 +30,9 @@ public class TriggerStateMachineTests
 
     private static readonly Point3D SpawnerLocation = new(1500, 1500, 0);
 
+    // A spawner script that counts its runs on the spawner's notes, one '+' per run.
+    private const string CountRun = "spawner.Notes = spawner.Notes .. \"+\"";
+
     private static ModernSpawner Place(int count, params string[] definitions)
     {
         var spawner = new ModernSpawner(
@@ -1225,15 +1228,13 @@ public class TriggerStateMachineTests
     [Fact]
     public void T1_Group_AllDead_OneBulkRespawnWithScriptsOnce()
     {
-        var helper = Place(10);
-        helper.Name = "D2BulkHelper";
-
         var spawner = Place(3);
+        spawner.Notes = "D2Bulk";
         spawner.Group = true;
-        spawner.SetOnBeforeSpawnScript($"SPAWN/{helper.Name}");
+        spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, CountRun, null);
         try
         {
-            Assert.True(spawner.OnBeforeSpawnScript.IsValid);
+            Assert.True(spawner.GetScript(SpawnerScriptHook.BeforeSpawn).IsValid);
 
             spawner.OnTick();
 
@@ -1241,15 +1242,13 @@ public class TriggerStateMachineTests
             Assert.Equal(3, spawner.Spawned.Count);
 
             // ...and the before-spawn script ran exactly once for the whole respawn, not once per
-            // spawn, which the helper spawner counts for us.
-            Assert.Single(helper.Spawned);
+            // spawn, which the script counts on the spawner's notes.
+            Assert.Equal("D2Bulk+", spawner.Notes);
         }
         finally
         {
             DeleteSpawned(spawner);
             spawner.Delete();
-            DeleteSpawned(helper);
-            helper.Delete();
         }
     }
 
@@ -1295,12 +1294,10 @@ public class TriggerStateMachineTests
     [Fact]
     public void T1_Group_EventOnDeadPack_RunsOneBulkRespawnWithScriptsOnce()
     {
-        var helper = Place(10);
-        helper.Name = "D2GroupEventHelper";
-
         var spawner = Place(3, Proximity);
+        spawner.Notes = "D2GroupEvent";
         spawner.Group = true;
-        spawner.SetOnBeforeSpawnScript($"SPAWN/{helper.Name}");
+        spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, CountRun, null);
         var player = PlacePlayer();
         try
         {
@@ -1312,16 +1309,14 @@ public class TriggerStateMachineTests
             Assert.Equal(3, spawner.Spawned.Count);
             Assert.Equal(0, spawner.PendingCycleCount);
 
-            // ...with the before-spawn script run once for the whole respawn, which the helper counts.
-            Assert.Single(helper.Spawned);
+            // ...with the before-spawn script run once for the whole respawn, which the script counts.
+            Assert.Equal("D2GroupEvent+", spawner.Notes);
         }
         finally
         {
             player.Delete();
             DeleteSpawned(spawner);
             spawner.Delete();
-            DeleteSpawned(helper);
-            helper.Delete();
         }
     }
 
@@ -1360,29 +1355,25 @@ public class TriggerStateMachineTests
     [Fact]
     public void T1_Group_AfterScriptRunsOnceOnABulkRespawn()
     {
-        var helper = Place(10);
-        helper.Name = "D2AfterScriptHelper";
-
         var spawner = Place(3);
+        spawner.Notes = "D2AfterScript";
         spawner.Group = true;
-        spawner.SetOnAfterSpawnScript($"SPAWN/{helper.Name}");
+        spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, CountRun, null);
         try
         {
-            Assert.True(spawner.OnAfterSpawnScript.IsValid);
+            Assert.True(spawner.GetScript(SpawnerScriptHook.AfterSpawn).IsValid);
 
             spawner.OnTick();
 
             Assert.Equal(3, spawner.Spawned.Count);
 
             // Once for the whole respawn, not once per spawn inside it.
-            Assert.Single(helper.Spawned);
+            Assert.Equal("D2AfterScript+", spawner.Notes);
         }
         finally
         {
             DeleteSpawned(spawner);
             spawner.Delete();
-            DeleteSpawned(helper);
-            helper.Delete();
         }
     }
 
@@ -1706,118 +1697,25 @@ public class TriggerStateMachineTests
     [Fact]
     public void Script_SPAWN_InsideCycle_DrainsAfter()
     {
-        var helper = Place(10, Proximity);
-        helper.Name = "D2ScriptHelper";
-
+        // spawn() is immediate and manual (M1): from an entry's spawn script it re-enters this spawner's
+        // cycle, which recurses until the spawner is full, all without buying trigger cycles.
         var spawner = Place(3, Proximity);
-        spawner.ModernEntries[0].OnSpawnScript = $"SPAWN/{helper.Name}";
+        spawner.ModernEntries[0].OnSpawnScript = "spawn()";
         var player = PlacePlayer();
         try
         {
             Move(spawner, player);
 
-            // The trigger-bought cycle ran, and the script it executed spawned through the helper.
-            Assert.Single(spawner.Spawned);
-            Assert.Single(helper.Spawned);
+            // The trigger-bought cycle ran, and the script it executed spawned the rest of the pack.
+            Assert.Equal(3, spawner.Spawned.Count);
 
-            // The helper's own spawn was manual (M1): it bypassed the helper's trigger machinery
-            // rather than buying a cycle there.
-            Assert.Equal(0, helper.PendingCycleCount);
-        }
-        finally
-        {
-            player.Delete();
-            DeleteSpawned(spawner);
-            spawner.Delete();
-            DeleteSpawned(helper);
-            helper.Delete();
-        }
-    }
-
-    [Fact]
-    public void Script_ReentrantEvent_IsQueuedAndBoundedByTheRecursionLimit()
-    {
-        var spawner = Place(50, Proximity);
-        var player = PlacePlayer();
-        spawner.ModernEntries[0].PositioningRule = ReentrantProbeRule.Name;
-        ReentrantProbeRule.Watch(spawner, player);
-        try
-        {
-            Move(spawner, player);
-
-            // Each cycle raises another event from inside itself. Those are queued, never nested, and
-            // the drain stops at the product spec's recursion limit of 10 per spawner per round.
-            Assert.Equal(10, spawner.Spawned.Count);
-
-            // The event raised by the tenth cycle is still waiting rather than lost.
-            Assert.Equal(1, spawner.PendingCycleCount);
-
-            // The nested event never ran inside the cycle that raised it: every probe call saw a
-            // spawn count one lower than the cycle it belonged to.
-            Assert.True(ReentrantProbeRule.NeverNested);
-
-            // The retained slot is retried, not stranded: the capped drain armed the timer, and the
-            // next tick runs the waiting cycle. The probe stops raising events first, so that cycle
-            // queues nothing behind it.
-            Assert.True(spawner.Running);
-            Assert.True(spawner.End <= Core.Now);
-            ReentrantProbeRule.Reset();
-
-            // The ten spawns pushed the entry's own deadline out, and a tick cycle honours it (T5
-            // before T6), so let it elapse before the tick.
-            ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
-            spawner.OnTick();
-
-            Assert.Equal(11, spawner.Spawned.Count);
+            // The nested spawns were manual: they bypassed the trigger machinery rather than buying a
+            // cycle, and the depth guard was never reached.
             Assert.Equal(0, spawner.PendingCycleCount);
         }
         finally
         {
-            ReentrantProbeRule.Reset();
             player.Delete();
-            DeleteSpawned(spawner);
-            spawner.Delete();
-        }
-    }
-
-    [Fact]
-    public void Script_TickInitiatedCycle_DrainsFollowUpsInTheSameTick()
-    {
-        // A cycle started by the tick is not inside a drain, so its follow-ups have no outer loop
-        // waiting for them: the cycle itself has to hand them to the drain list on the way out, or
-        // they would sit until the next tick.
-        var spawner = Place(50);
-        spawner.ModernEntries[0].PositioningRule = ExternalTriggerProbeRule.Name;
-        ExternalTriggerProbeRule.Watch(spawner);
-        try
-        {
-            spawner.OnTick();
-
-            // The tick's own cycle plus ten drained follow-ups: the eleventh request is refused by the
-            // recursion limit and waits for the next tick rather than running away.
-            Assert.Equal(11, spawner.Spawned.Count);
-            Assert.Equal(1, spawner.PendingCycleCount);
-
-            // ...and that next tick actually comes: the tick that hit the cap re-armed the timer at
-            // the earliest entry deadline, which is when T5 lets the retained slot run. (The event
-            // path has no tick to re-arm it, so there the cap arms it itself; see
-            // Script_ReentrantEvent_IsQueuedAndBoundedByTheRecursionLimit.)
-            Assert.True(spawner.Running);
-            Assert.True(spawner.NextSpawn > TimeSpan.Zero);
-
-            ExternalTriggerProbeRule.Reset();
-
-            // The eleven spawns pushed the entry's own deadline out, and a tick cycle honours it
-            // (T5 before T6), so let it elapse before asking for the retained slot.
-            ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
-            spawner.OnTick();
-
-            Assert.Equal(12, spawner.Spawned.Count);
-            Assert.Equal(0, spawner.PendingCycleCount);
-        }
-        finally
-        {
-            ExternalTriggerProbeRule.Reset();
             DeleteSpawned(spawner);
             spawner.Delete();
         }

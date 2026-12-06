@@ -13,35 +13,35 @@
       ]
     },
     {
-      "name": "OnActivateScriptSerial",
-      "type": "Server.Serial",
-      "rule": "PrimitiveUOTypeMigrationRule",
+      "name": "OnActivateScript",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
-        "Serial"
+        ""
       ]
     },
     {
-      "name": "OnDeactivateScriptSerial",
-      "type": "Server.Serial",
-      "rule": "PrimitiveUOTypeMigrationRule",
+      "name": "OnDeactivateScript",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
-        "Serial"
+        ""
       ]
     },
     {
-      "name": "OnBeforeSpawnScriptSerial",
-      "type": "Server.Serial",
-      "rule": "PrimitiveUOTypeMigrationRule",
+      "name": "OnBeforeSpawnScript",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
-        "Serial"
+        ""
       ]
     },
     {
-      "name": "OnAfterSpawnScriptSerial",
-      "type": "Server.Serial",
-      "rule": "PrimitiveUOTypeMigrationRule",
+      "name": "OnAfterSpawnScript",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
-        "Serial"
+        ""
       ]
     },
     {
@@ -179,6 +179,38 @@
       "name": "LastSequenceAdvance",
       "type": "System.DateTime",
       "usesSaveFlag": true,
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "OnActivateScriptEditor",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "OnDeactivateScriptEditor",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "OnBeforeSpawnScriptEditor",
+      "type": "string",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "OnAfterSpawnScriptEditor",
+      "type": "string",
       "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
         ""

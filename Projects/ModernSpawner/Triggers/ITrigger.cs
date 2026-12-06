@@ -1,5 +1,5 @@
 using System;
-using Server.Engines.ModernSpawner.Scripting.Expressions;
+using Server.Engines.ModernSpawner.Scripting.Language;
 
 namespace Server.Engines.ModernSpawner.Triggers;
 
@@ -81,10 +81,11 @@ public interface ITrigger
     CycleMode Mode { get; }
 
     /// <summary>
-    /// The per-trigger condition from the <c>when:</c> token, compiled once at parse time, or null when
-    /// the definition carried no condition. Gates ignore it.
+    /// The per-trigger condition from the <c>when:</c> token, compiled as <see cref="ScriptKind.TriggerWhen" />
+    /// on first use, or null when the definition carried no condition. A condition that does not compile is
+    /// kept, inert: it evaluates to false. Gates ignore it.
     /// </summary>
-    CompiledExpression When { get; }
+    CompiledScript When { get; }
 
     /// <summary>
     /// Minimum time between two accepted events for this trigger. The spawner writes

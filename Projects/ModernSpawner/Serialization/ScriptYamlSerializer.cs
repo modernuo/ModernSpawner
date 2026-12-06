@@ -83,25 +83,25 @@ public static class ScriptYamlSerializer
         }
 
         // Export scripts as actions
-        var onActivate = spawner.OnActivateScript?.Source;
+        var onActivate = spawner.GetScriptSource(SpawnerScriptHook.Activate);
         if (!string.IsNullOrEmpty(onActivate))
         {
             script.OnActivate = ParseScriptToActions(onActivate);
         }
 
-        var onDeactivate = spawner.OnDeactivateScript?.Source;
+        var onDeactivate = spawner.GetScriptSource(SpawnerScriptHook.Deactivate);
         if (!string.IsNullOrEmpty(onDeactivate))
         {
             script.OnDeactivate = ParseScriptToActions(onDeactivate);
         }
 
-        var onBeforeSpawn = spawner.OnBeforeSpawnScript?.Source;
+        var onBeforeSpawn = spawner.GetScriptSource(SpawnerScriptHook.BeforeSpawn);
         if (!string.IsNullOrEmpty(onBeforeSpawn))
         {
             script.OnBeforeSpawn = ParseScriptToActions(onBeforeSpawn);
         }
 
-        var onAfterSpawn = spawner.OnAfterSpawnScript?.Source;
+        var onAfterSpawn = spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn);
         if (!string.IsNullOrEmpty(onAfterSpawn))
         {
             script.OnAfterSpawn = ParseScriptToActions(onAfterSpawn);
@@ -142,22 +142,22 @@ public static class ScriptYamlSerializer
         // Convert actions back to script expressions
         if (script.OnActivate != null)
         {
-            spawner.SetOnActivateScript(ActionsToScript(script.OnActivate));
+            spawner.SetScriptFromImport(SpawnerScriptHook.Activate, ActionsToScript(script.OnActivate), null);
         }
 
         if (script.OnDeactivate != null)
         {
-            spawner.SetOnDeactivateScript(ActionsToScript(script.OnDeactivate));
+            spawner.SetScriptFromImport(SpawnerScriptHook.Deactivate, ActionsToScript(script.OnDeactivate), null);
         }
 
         if (script.OnBeforeSpawn != null)
         {
-            spawner.SetOnBeforeSpawnScript(ActionsToScript(script.OnBeforeSpawn));
+            spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, ActionsToScript(script.OnBeforeSpawn), null);
         }
 
         if (script.OnAfterSpawn != null)
         {
-            spawner.SetOnAfterSpawnScript(ActionsToScript(script.OnAfterSpawn));
+            spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, ActionsToScript(script.OnAfterSpawn), null);
         }
     }
 

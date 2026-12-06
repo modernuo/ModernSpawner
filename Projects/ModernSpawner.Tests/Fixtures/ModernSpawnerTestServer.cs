@@ -1,7 +1,6 @@
 using System;
 using System.Reflection;
 using System.Threading;
-using Server.Engines.ModernSpawner.Scripting;
 using Server.Items;
 using Server.Misc;
 using Server.Movement;
@@ -81,9 +80,7 @@ public static class ModernSpawnerTestServer
             MovementImpl.Configure();
             PathFollower.Configure();
 
-            // ModernSpawner persistence and registries must exist before World.Load(): ScriptRegistry
-            // is a GenericPersistence and registers itself with World from its constructor.
-            ScriptRegistry.Configure();
+            // ModernSpawner registries must exist before World.Load().
             ModernSpawnerConfiguration.Configure();
 
             World.Load();

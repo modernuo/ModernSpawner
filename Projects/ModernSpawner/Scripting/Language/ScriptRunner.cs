@@ -212,6 +212,25 @@ public static class ScriptRunner
         }
     }
 
+    /// <summary>
+    /// Logs a stored script that does not compile (spec §6.3): it was imported or loaded as it was and will never
+    /// run. Callers log each stored source once, when they first compile it.
+    /// </summary>
+    internal static void ReportInvalid(CompiledScript script, ModernSpawner spawner)
+    {
+        var errors = script.Errors;
+        var first = errors.Count > 0 ? errors[0] : default;
+        Logger.Warning(
+            "Script on spawner {Serial} ({Kind}) does not compile and will not run, {Count} error(s); first at {Line}:{Column}: {Message}",
+            SerialOf(spawner),
+            script.Kind,
+            errors.Count,
+            first.Line,
+            first.Column,
+            first.Message
+        );
+    }
+
     private static Serial SerialOf(ModernSpawner spawner) => spawner == null ? Serial.MinusOne : spawner.Serial;
 
     /// <summary>

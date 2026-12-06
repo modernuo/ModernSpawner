@@ -78,10 +78,10 @@ public static class GumpPreviewScenarios
         spawner.AddTriggerDefinition("proximity:12:true:false:5:0");
         spawner.AddTriggerDefinition("kill:3:false:true:any:false:0");
         spawner.AddTriggerDefinition("proximity:4:true");
-        spawner.SetOnActivateScript("Spawner.Name == \"gate\"");
-        spawner.SetOnDeactivateScript("Spawner.Count > 2");
-        spawner.SetOnBeforeSpawnScript("Spawner.Count < 6");
-        spawner.SetOnAfterSpawnScript("Spawner.Count >= 1");
+        spawner.SetScriptFromImport(SpawnerScriptHook.Activate, "broadcast(\"The gate opens\")", null);
+        spawner.SetScriptFromImport(SpawnerScriptHook.Deactivate, "broadcast(\"The gate closes\")", null);
+        spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, "if spawner.Count >= 6 then cancel() end", null);
+        spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, "sound(0x1F5)", null);
         return spawner;
     }
 

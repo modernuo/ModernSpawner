@@ -1,4 +1,5 @@
 using System;
+using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Server.Engines.ModernSpawner.Triggers;
 using Xunit;
 
@@ -9,6 +10,8 @@ namespace Server.Engines.ModernSpawner.Tests.Triggers;
 /// trigger definition regardless of where they sit among the positional arguments, and survive a
 /// <c>Serialize</c> round trip. Defaults stay off the wire so pre-token definitions round-trip unchanged.
 /// </summary>
+// Reading a trigger's When compiles through ScriptCompiler, whose cache is not thread-safe.
+[Collection(ScriptCompilerCollection.Name)]
 public class TriggerTokenTests
 {
     [Fact]
@@ -80,7 +83,7 @@ public class TriggerTokenTests
     }
 
     [Fact]
-    public void When_CompilesOnceAtParseTime()
+    public void When_CompilesOnceAndIsReused()
     {
         var trigger = ProximityTrigger.Parse("proximity:8:true:false:5:0:when:1 + 1");
 

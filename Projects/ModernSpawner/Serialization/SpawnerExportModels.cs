@@ -120,6 +120,14 @@ public class SpawnEntryData
 
     [JsonPropertyName("onAfterSpawn")]
     public string OnAfterSpawn { get; set; }
+
+    /// <summary>Last editor of the entry's spawn script (<see cref="OnAfterSpawn" />).</summary>
+    [JsonPropertyName("onAfterSpawnEditor")]
+    public string OnAfterSpawnEditor { get; set; }
+
+    /// <summary>Last editor of the entry's death script, which travels in the <c>__onDespawn</c> property.</summary>
+    [JsonPropertyName("onDespawnEditor")]
+    public string OnDespawnEditor { get; set; }
 }
 
 public class PropertyValueData
@@ -233,6 +241,19 @@ public class ScriptsData
 
     [JsonPropertyName("onAfterSpawn")]
     public string OnAfterSpawn { get; set; }
+
+    // The last editor of each script, "account/serial"; an import without one records "import".
+    [JsonPropertyName("onActivateEditor")]
+    public string OnActivateEditor { get; set; }
+
+    [JsonPropertyName("onDeactivateEditor")]
+    public string OnDeactivateEditor { get; set; }
+
+    [JsonPropertyName("onBeforeSpawnEditor")]
+    public string OnBeforeSpawnEditor { get; set; }
+
+    [JsonPropertyName("onAfterSpawnEditor")]
+    public string OnAfterSpawnEditor { get; set; }
 }
 
 public class OptionsData

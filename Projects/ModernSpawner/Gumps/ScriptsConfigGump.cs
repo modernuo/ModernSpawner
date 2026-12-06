@@ -70,7 +70,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnActivate, _spawner.OnActivateScript?.Source ?? "");
+        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnActivate, _spawner.GetScriptSource(SpawnerScriptHook.Activate) ?? "");
         y += 50;
 
         // --- OnDeactivate Script ---
@@ -81,7 +81,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnDeactivate, _spawner.OnDeactivateScript?.Source ?? "");
+        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnDeactivate, _spawner.GetScriptSource(SpawnerScriptHook.Deactivate) ?? "");
         y += 50;
 
         // --- OnBeforeSpawn Script ---
@@ -92,7 +92,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnBeforeSpawn, _spawner.OnBeforeSpawnScript?.Source ?? "");
+        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnBeforeSpawn, _spawner.GetScriptSource(SpawnerScriptHook.BeforeSpawn) ?? "");
         y += 50;
 
         // --- OnAfterSpawn Script ---
@@ -103,7 +103,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnAfterSpawn, _spawner.OnAfterSpawnScript?.Source ?? "");
+        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnAfterSpawn, _spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn) ?? "");
 
         // --- Footer Buttons ---
         builder.AddButton(20, Height - 35, 0xFAE, 0xFAF, ButtonId_Back);
@@ -131,7 +131,7 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                SaveScripts(info);
+                SaveScripts(from, info);
                 from.SendMessage("Script configuration saved.");
                 from.SendGump(new SpawnerSettingsGump(_spawner));
                 return;
@@ -141,7 +141,7 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_ConditionBuilder:
-                SaveScripts(info);
+                SaveScripts(from, info);
                 from.SendGump(new ConditionBuilderGump(_spawner, null, ConditionBuilderTarget.Spawner));
                 return;
 
@@ -165,34 +165,28 @@ public class ScriptsConfigGump : DynamicGump
         from.SendGump(new ScriptsConfigGump(_spawner));
     }
 
-    private void SaveScripts(RelayInfo info)
+    // Task 10 reports refused saves to the editor; until then a refused save keeps the old source.
+    private void SaveScripts(Mobile from, RelayInfo info)
     {
-        // OnActivate
-        var activateEntry = info.GetTextEntry(TextId_OnActivate);
-        if (activateEntry != null)
+        SaveScript(from, SpawnerScriptHook.Activate, info.GetTextEntry(TextId_OnActivate));
+        SaveScript(from, SpawnerScriptHook.Deactivate, info.GetTextEntry(TextId_OnDeactivate));
+        SaveScript(from, SpawnerScriptHook.BeforeSpawn, info.GetTextEntry(TextId_OnBeforeSpawn));
+        SaveScript(from, SpawnerScriptHook.AfterSpawn, info.GetTextEntry(TextId_OnAfterSpawn));
+    }
+
+    private void SaveScript(Mobile from, SpawnerScriptHook hook, string text)
+    {
+        if (text == null)
         {
-            _spawner.SetOnActivateScript(activateEntry.Trim());
+            return;
         }
 
-        // OnDeactivate
-        var deactivateEntry = info.GetTextEntry(TextId_OnDeactivate);
-        if (deactivateEntry != null)
+        var source = text.Trim();
+        if (source == (_spawner.GetScriptSource(hook) ?? ""))
         {
-            _spawner.SetOnDeactivateScript(deactivateEntry.Trim());
+            return;
         }
 
-        // OnBeforeSpawn
-        var beforeEntry = info.GetTextEntry(TextId_OnBeforeSpawn);
-        if (beforeEntry != null)
-        {
-            _spawner.SetOnBeforeSpawnScript(beforeEntry.Trim());
-        }
-
-        // OnAfterSpawn
-        var afterEntry = info.GetTextEntry(TextId_OnAfterSpawn);
-        if (afterEntry != null)
-        {
-            _spawner.SetOnAfterSpawnScript(afterEntry.Trim());
-        }
+        _spawner.TrySetScript(hook, source, from, out _);
     }
 }

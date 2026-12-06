@@ -5,6 +5,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ModernSpawner.Tests" />
+    <!-- The gump preview builds fixture spawners with imported scripts. -->
+    <InternalsVisibleTo Include="ModernSpawner.Preview" />
   </ItemGroup>
 
   <!-- ModernUO is built as Release under our Analyze configuration so only this project is analyzed. -->

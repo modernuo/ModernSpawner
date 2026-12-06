@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Serialization;
 using Server.Logging;
 using Microsoft.Extensions.FileSystemGlobbing;
@@ -26,7 +27,7 @@ public static class ModernSpawnerCommands
     [Usage("ImportModernSpawners <file pattern>")]
     [Aliases("ImportModernSpawner")]
     [Description("Imports ModernSpawner JSON files. Supports glob patterns (e.g., Data/Spawns/**/*.json).")]
-    private static void ImportModernSpawners_OnCommand(CommandEventArgs e)
+    internal static void ImportModernSpawners_OnCommand(CommandEventArgs e)
     {
         if (e.Arguments.Length == 0)
         {
@@ -52,6 +53,7 @@ public static class ModernSpawnerCommands
         {
             e.Mobile.SendMessage($"Importing {file.Name}...");
 
+            var fileImported = 0;
             try
             {
                 var spawners = SpawnerJsonImporter.FromArrayFile(file.FullName);
@@ -62,6 +64,7 @@ public static class ModernSpawnerCommands
                         var spawner = SpawnerJsonImporter.CreateSpawner(data);
                         spawner.Respawn();
                         totalImported++;
+                        fileImported++;
                     }
                     catch (Exception ex)
                     {
@@ -75,6 +78,8 @@ public static class ModernSpawnerCommands
                 e.Mobile.SendMessage($"Error reading {file.Name}: {ex.Message}");
                 Logger.Error(ex, "Failed to read file {File}", file.FullName);
             }
+
+            SpawnerAudit.ImportRan(e.Mobile, file.FullName, fileImported);
         }
 
         watch.Stop();
@@ -141,6 +146,7 @@ public static class ModernSpawnerCommands
             }
 
             e.Mobile.SendMessage($"  {result.Imported} imported, {result.Failed} failed");
+            SpawnerAudit.ImportRan(e.Mobile, file.FullName, result.Imported);
         }
 
         watch.Stop();

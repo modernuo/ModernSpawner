@@ -112,8 +112,26 @@ public static class SpawnerAudit
             _         => false
         };
 
-    /// <summary>The last editor of the frame's script. Task 9 reads it from the hook's editor field.</summary>
-    private static string LastEditor(ScriptFrame frame) => UnknownEditor;
+    /// <summary>
+    /// The stored last editor of the hook the frame runs: the spawner's field for a spawner hook, the entry's for
+    /// an entry hook. Any other hook, or no recorded editor, is <c>unknown</c>.
+    /// </summary>
+    private static string LastEditor(ScriptFrame frame)
+    {
+        var editor = frame.Kind switch
+        {
+            ScriptKind.Activate    => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.Activate),
+            ScriptKind.Deactivate  => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.Deactivate),
+            ScriptKind.BeforeSpawn => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.BeforeSpawn),
+            ScriptKind.AfterSpawn  => frame.Spawner?.GetScriptEditor(SpawnerScriptHook.AfterSpawn),
+            ScriptKind.EntrySpawn  => frame.Entry?.GetScriptEditor(EntryScriptHook.Spawn),
+            ScriptKind.EntryDeath  => frame.Entry?.GetScriptEditor(EntryScriptHook.Death),
+            _                      => null
+        };
+
+        // An imported editor is free text from a file, so it is escaped like any other value.
+        return string.IsNullOrEmpty(editor) ? UnknownEditor : Escape(editor);
+    }
 
     private static string SerialText(IEntity entity) => entity == null ? "none" : entity.Serial.ToString();
 

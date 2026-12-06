@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Server.Engines.ModernSpawner.Scripting;
 using Server.Engines.ModernSpawner.Triggers;
 using Server.Engines.Spawners;
 using Server.Json;
@@ -34,10 +33,14 @@ public partial class ModernSpawner
             MaxSpawnAttempts = DtoMaxSpawnAttempts,
             HomeRange = homeRange,
             SpawnBounds = homeRange >= 0 ? default : SpawnBounds,
-            OnActivateScript = OnActivateScript?.Source,
-            OnDeactivateScript = OnDeactivateScript?.Source,
-            OnBeforeSpawnScript = OnBeforeSpawnScript?.Source,
-            OnAfterSpawnScript = OnAfterSpawnScript?.Source,
+            OnActivateScript = _onActivateScript,
+            OnDeactivateScript = _onDeactivateScript,
+            OnBeforeSpawnScript = _onBeforeSpawnScript,
+            OnAfterSpawnScript = _onAfterSpawnScript,
+            OnActivateScriptEditor = _onActivateScriptEditor,
+            OnDeactivateScriptEditor = _onDeactivateScriptEditor,
+            OnBeforeSpawnScriptEditor = _onBeforeSpawnScriptEditor,
+            OnAfterSpawnScriptEditor = _onAfterSpawnScriptEditor,
             UseSmartPositioning = _useSmartPositioning,
             ReturnToSpawnOnIdle = _returnToSpawnOnIdle,
             MaxZDelta = _maxZDelta,
@@ -77,24 +80,21 @@ public partial class ModernSpawner
     /// <summary>Applies the ModernSpawner-specific DTO fields (import path).</summary>
     internal void ApplyModernDto(ModernSpawnerDto dto)
     {
-        if (!string.IsNullOrEmpty(dto.OnActivateScript))
-        {
-            _onActivateScriptSerial = ScriptRegistry.GetOrRegister($"spawner_{Serial}_activate", dto.OnActivateScript);
-        }
+        // Scripts are stored as they came, even invalid ones, which stay inert (spec §6.3).
+        SetScriptFromImport(SpawnerScriptHook.Activate, dto.OnActivateScript, dto.OnActivateScriptEditor);
+        SetScriptFromImport(SpawnerScriptHook.Deactivate, dto.OnDeactivateScript, dto.OnDeactivateScriptEditor);
+        SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, dto.OnBeforeSpawnScript, dto.OnBeforeSpawnScriptEditor);
+        SetScriptFromImport(SpawnerScriptHook.AfterSpawn, dto.OnAfterSpawnScript, dto.OnAfterSpawnScriptEditor);
 
-        if (!string.IsNullOrEmpty(dto.OnDeactivateScript))
+        var entries = _spawnEntries;
+        if (entries != null)
         {
-            _onDeactivateScriptSerial = ScriptRegistry.GetOrRegister($"spawner_{Serial}_deactivate", dto.OnDeactivateScript);
-        }
-
-        if (!string.IsNullOrEmpty(dto.OnBeforeSpawnScript))
-        {
-            _onBeforeSpawnScriptSerial = ScriptRegistry.GetOrRegister($"spawner_{Serial}_before", dto.OnBeforeSpawnScript);
-        }
-
-        if (!string.IsNullOrEmpty(dto.OnAfterSpawnScript))
-        {
-            _onAfterSpawnScriptSerial = ScriptRegistry.GetOrRegister($"spawner_{Serial}_after", dto.OnAfterSpawnScript);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                entry.SetScriptFromImport(EntryScriptHook.Spawn, entry.OnSpawnScript, entry.OnSpawnScriptEditor);
+                entry.SetScriptFromImport(EntryScriptHook.Death, entry.OnDespawnScript, entry.OnDeathScriptEditor);
+            }
         }
 
         _useSmartPositioning = dto.UseSmartPositioning;
@@ -164,6 +164,22 @@ public sealed record ModernSpawnerDto : SpawnerDto
     [JsonPropertyName("onAfterSpawnScript")]
     [JsonPropertyOrder(23)]
     public string OnAfterSpawnScript { get; init; }
+
+    [JsonPropertyName("onActivateScriptEditor")]
+    [JsonPropertyOrder(39)]
+    public string OnActivateScriptEditor { get; init; }
+
+    [JsonPropertyName("onDeactivateScriptEditor")]
+    [JsonPropertyOrder(40)]
+    public string OnDeactivateScriptEditor { get; init; }
+
+    [JsonPropertyName("onBeforeSpawnScriptEditor")]
+    [JsonPropertyOrder(41)]
+    public string OnBeforeSpawnScriptEditor { get; init; }
+
+    [JsonPropertyName("onAfterSpawnScriptEditor")]
+    [JsonPropertyOrder(42)]
+    public string OnAfterSpawnScriptEditor { get; init; }
 
     [JsonPropertyName("useSmartPositioning")]
     [JsonPropertyOrder(24)]

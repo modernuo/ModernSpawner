@@ -129,6 +129,7 @@ public static class SpawnerJsonExporter
         if (!string.IsNullOrEmpty(entry.OnSpawnScript))
         {
             entryData.OnAfterSpawn = entry.OnSpawnScript;
+            entryData.OnAfterSpawnEditor = entry.GetScriptEditor(EntryScriptHook.Spawn);
         }
 
         if (!string.IsNullOrEmpty(entry.OnDespawnScript))
@@ -140,6 +141,7 @@ public static class SpawnerJsonExporter
                 Type = "expression",
                 Expression = entry.OnDespawnScript
             };
+            entryData.OnDespawnEditor = entry.GetScriptEditor(EntryScriptHook.Death);
         }
 
         return entryData;
@@ -373,31 +375,35 @@ public static class SpawnerJsonExporter
         var scripts = new ScriptsData();
         var hasScripts = false;
 
-        var onActivate = spawner.OnActivateScript?.Source;
+        var onActivate = spawner.GetScriptSource(SpawnerScriptHook.Activate);
         if (!string.IsNullOrEmpty(onActivate))
         {
             scripts.OnActivate = onActivate;
+            scripts.OnActivateEditor = spawner.GetScriptEditor(SpawnerScriptHook.Activate);
             hasScripts = true;
         }
 
-        var onDeactivate = spawner.OnDeactivateScript?.Source;
+        var onDeactivate = spawner.GetScriptSource(SpawnerScriptHook.Deactivate);
         if (!string.IsNullOrEmpty(onDeactivate))
         {
             scripts.OnDeactivate = onDeactivate;
+            scripts.OnDeactivateEditor = spawner.GetScriptEditor(SpawnerScriptHook.Deactivate);
             hasScripts = true;
         }
 
-        var onBeforeSpawn = spawner.OnBeforeSpawnScript?.Source;
+        var onBeforeSpawn = spawner.GetScriptSource(SpawnerScriptHook.BeforeSpawn);
         if (!string.IsNullOrEmpty(onBeforeSpawn))
         {
             scripts.OnBeforeSpawn = onBeforeSpawn;
+            scripts.OnBeforeSpawnEditor = spawner.GetScriptEditor(SpawnerScriptHook.BeforeSpawn);
             hasScripts = true;
         }
 
-        var onAfterSpawn = spawner.OnAfterSpawnScript?.Source;
+        var onAfterSpawn = spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn);
         if (!string.IsNullOrEmpty(onAfterSpawn))
         {
             scripts.OnAfterSpawn = onAfterSpawn;
+            scripts.OnAfterSpawnEditor = spawner.GetScriptEditor(SpawnerScriptHook.AfterSpawn);
             hasScripts = true;
         }
 

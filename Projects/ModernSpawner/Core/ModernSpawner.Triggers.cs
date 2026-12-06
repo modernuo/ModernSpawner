@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Server.Engines.ModernSpawner.Perf;
-using Server.Engines.ModernSpawner.Scripting;
-using Server.Engines.ModernSpawner.Scripting.Expressions;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Triggers;
 using Server.Logging;
 
@@ -548,36 +547,15 @@ public partial class ModernSpawner
         _inBulkRespawn = true;
         try
         {
-            var beforeScript = OnBeforeSpawnScript;
-            if (beforeScript?.IsValid == true)
+            if (BeforeSpawnVetoes())
             {
-                var context = new ScriptContext(null, this)
-                {
-                    TriggeringMobile = _cycleTriggeringMobile
-                };
-
-                ScriptEngine.Instance.Execute(beforeScript, context);
-
-                if (context.CancelSpawn)
-                {
-                    DoTimer();
-                    return;
-                }
+                DoTimer();
+                return;
             }
 
             base.Respawn();
 
-            var afterScript = OnAfterSpawnScript;
-            if (afterScript?.IsValid == true)
-            {
-                ScriptEngine.Instance.Execute(
-                    afterScript,
-                    new ScriptContext(null, this)
-                    {
-                        TriggeringMobile = _cycleTriggeringMobile
-                    }
-                );
-            }
+            RunAfterSpawn();
         }
         finally
         {
@@ -732,21 +710,16 @@ public partial class ModernSpawner
 
     /// <summary>
     /// Evaluates a trigger's <c>when:</c> condition against the mobile that raised the event. The
-    /// expression was compiled at parse time and runs on the engine's reusable frame, so evaluating it
-    /// allocates nothing.
+    /// condition is compiled once per trigger and runs on the runner's pooled frame, so evaluating it
+    /// allocates nothing. A condition that does not compile, or fails at run time, is false.
     /// </summary>
     /// <param name="trigger">The trigger that matched.</param>
     /// <param name="mobile">The mobile that raised the event, or null.</param>
     /// <returns>True when the trigger carries no condition or the condition holds.</returns>
     private bool WhenPasses(ITrigger trigger, Mobile mobile)
     {
-        var when = trigger.When;
-        if (when == null)
-        {
-            return true;
-        }
-
-        return ExpressionEngine.Instance.EvaluateWhen(when, this, mobile);
+        // A trigger without a when: has no script, and a null script evaluates to true.
+        return ScriptRunner.EvaluateCondition(trigger.When, this, null, mobile);
     }
 
     #region The gate set

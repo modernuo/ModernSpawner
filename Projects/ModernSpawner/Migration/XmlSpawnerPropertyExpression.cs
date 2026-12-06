@@ -5,8 +5,8 @@ namespace Server.Engines.ModernSpawner.Migration;
 
 /// <summary>
 /// Translates the XmlSpawner property-test grammar (<c>dev-docs/xmlspawner-migration.md</c> §5:
-/// <c>prop op value</c>, <c>~</c> for negation, <c>&amp;</c>/<c>|</c> for conjunction/disjunction) into an
-/// expression the ModernSpawner <see cref="Scripting.Expressions.ExpressionEngine" /> accepts, for use as a
+/// <c>prop op value</c>, <c>~</c> for negation, <c>&amp;</c>/<c>|</c> for conjunction/disjunction) into a
+/// condition the script language compiles as <see cref="Scripting.Language.ScriptKind.TriggerWhen" />, for use as a
 /// trigger's <c>when:</c> condition. Shared by <see cref="XmlSpawnerMigrator" /> and
 /// <see cref="Serialization.XmlSpawnerImporter" /> so <c>PlayerPropertyName</c> maps identically on both
 /// ingestion paths.
