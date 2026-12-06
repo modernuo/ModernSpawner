@@ -70,24 +70,16 @@ public static class SpawnerAudit
         );
     }
 
-    private static IEntity _linkPlayer;
-
-    internal static void ResetLinks() => _linkPlayer = null;
-
-    /// <summary>Called by the compiled write walk for each object it passes through.</summary>
-    internal static void NoteLink(object link)
-    {
-        if (_linkPlayer == null && link is IEntity entity && TouchesPlayer(entity))
-        {
-            _linkPlayer = entity;
-        }
-    }
+    /// <summary>Whether an object the compiled write walk passes through is an entity touching a player.</summary>
+    internal static bool IsPlayerLink(object link) => link is IEntity entity && TouchesPlayer(entity);
 
     /// <summary>
-    /// The subject of a property-write line: the leaf owner, the root or any object the walk passed through,
-    /// whichever touches a player (in that order); otherwise the root.
+    /// The subject of a property-write line: the leaf owner, the root or the first object the walk passed through
+    /// that touches a player (<paramref name="linkPlayer" />, from the walk itself), whichever touches a player in
+    /// that order; otherwise the root. The caller picks it before the leaf setter runs, so nothing a setter does,
+    /// such as a nested script run, can change it.
     /// </summary>
-    internal static IEntity PickWriteSubject(object root, object owner)
+    internal static IEntity PickWriteSubject(object root, object owner, object linkPlayer)
     {
         if (owner is IEntity ownerEntity && TouchesPlayer(ownerEntity))
         {
@@ -100,7 +92,7 @@ public static class SpawnerAudit
             return rootEntity;
         }
 
-        return _linkPlayer ?? rootEntity;
+        return linkPlayer as IEntity ?? rootEntity;
     }
 
     /// <summary>A player, or an item held (at any depth) by a player.</summary>

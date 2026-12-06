@@ -224,8 +224,10 @@ public sealed class ScriptPropertyPath
             throw Error($"'{Display}' cannot be written");
         }
 
-        SpawnerAudit.ResetLinks();
-        var owner = WalkToOwner(chain, root);
+        var owner = WalkToOwner(chain, root, out var linkPlayer);
+
+        // Picked before the setter runs: a setter can start a nested script run, which must not change it.
+        var subject = frame != null ? SpawnerAudit.PickWriteSubject(root, owner, linkPlayer) : null;
 
         // A number or boolean into a numeric or boolean leaf is converted and written without boxing. Anything
         // else, and every failure (which needs the error text), takes the boxed path below.
@@ -239,13 +241,9 @@ public sealed class ScriptPropertyPath
             chain.LeafSetter(owner, converted);
         }
 
-        if (frame != null)
+        if (frame != null && SpawnerAudit.ShouldLog("set", subject))
         {
-            var subject = SpawnerAudit.PickWriteSubject(root, owner);
-            if (SpawnerAudit.ShouldLog("set", subject))
-            {
-                SpawnerAudit.Action(frame, "set", subject, $"{Display} = {value}");
-            }
+            SpawnerAudit.Action(frame, "set", subject, $"{Display} = {value}");
         }
     }
 
@@ -301,21 +299,23 @@ public sealed class ScriptPropertyPath
             throw Error($"'{Display}' cannot be written");
         }
 
-        chain.LeafSetter(WalkToOwner(chain, root), converted);
+        chain.LeafSetter(WalkToOwner(chain, root, out _), converted);
     }
 
     /// <summary>
     /// Ruling R15, as ModernUO's Properties.WalkChain does: the root, every object reached on the way and the
     /// leaf's owner are each checked before anything is written; any that outranks the script level fails it.
+    /// <paramref name="linkPlayer" /> is the first object reached on the way that touches a player, or null.
     /// </summary>
-    private object WalkToOwner(Chain chain, object root)
+    private object WalkToOwner(Chain chain, object root, out object linkPlayer)
     {
+        linkPlayer = null;
         if (ScriptAccessGuard.Outranks(root))
         {
             throw Error(ScriptAccessGuard.OutranksMessage);
         }
 
-        switch (chain.OwnerGetter(root, out var owner))
+        switch (chain.OwnerGetter(root, out var owner, out linkPlayer))
         {
             case WalkResult.NilLink:
                 {
@@ -519,9 +519,9 @@ public sealed class ScriptPropertyPath
 
     /// <summary>
     /// Walks a write chain to the object that owns the leaf, checking every object it reaches with
-    /// <see cref="ScriptAccessGuard.Outranks" />.
+    /// <see cref="ScriptAccessGuard.Outranks" />, and gives back the first of them that touches a player.
     /// </summary>
-    private delegate WalkResult OwnerWalker(object root, out object owner);
+    private delegate WalkResult OwnerWalker(object root, out object owner, out object linkPlayer);
 
     /// <summary>Reads a chain's leaf; false when a link before the leaf is null.</summary>
     private delegate bool ChainGetter<T>(object root, out T value);
@@ -676,14 +676,15 @@ public sealed class ScriptPropertyPath
         {
             var root = Expression.Parameter(typeof(object), "root");
             var result = Expression.Parameter(typeof(object).MakeByRefType(), "owner");
+            var linkPlayer = Expression.Parameter(typeof(object).MakeByRefType(), "linkPlayer");
             var exit = Expression.Label(typeof(WalkResult), "exit");
             var outranks = typeof(ScriptAccessGuard).GetMethod(nameof(ScriptAccessGuard.Outranks))!;
-            var noteLink = typeof(SpawnerAudit).GetMethod(
-                nameof(SpawnerAudit.NoteLink),
-                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic
+            var isPlayerLink = typeof(SpawnerAudit).GetMethod(
+                nameof(SpawnerAudit.IsPlayerLink),
+                BindingFlags.Static | BindingFlags.NonPublic
             )!;
             var variables = new List<ParameterExpression>();
-            var body = new List<Expression>();
+            var body = new List<Expression> { Expression.Assign(linkPlayer, Expression.Constant(null)) };
 
             Expression current = Expression.Convert(root, rootType);
             for (var i = 0; i < properties.Length - 1; i++)
@@ -704,14 +705,28 @@ public sealed class ScriptPropertyPath
                         Expression.Return(exit, Expression.Constant(WalkResult.Outranks))
                     )
                 );
-                body.Add(Expression.Call(noteLink, Expression.Convert(link, typeof(object))));
+                var boxedLink = Expression.Convert(link, typeof(object));
+                body.Add(
+                    Expression.IfThen(
+                        Expression.AndAlso(
+                            Expression.ReferenceEqual(linkPlayer, Expression.Constant(null)),
+                            Expression.Call(isPlayerLink, boxedLink)
+                        ),
+                        Expression.Assign(linkPlayer, boxedLink)
+                    )
+                );
                 current = link;
             }
 
             body.Add(Expression.Assign(result, Expression.Convert(current, typeof(object))));
             body.Add(Expression.Label(exit, Expression.Constant(WalkResult.Ok)));
 
-            return Expression.Lambda<OwnerWalker>(Expression.Block(typeof(WalkResult), variables, body), root, result)
+            return Expression.Lambda<OwnerWalker>(
+                    Expression.Block(typeof(WalkResult), variables, body),
+                    root,
+                    result,
+                    linkPlayer
+                )
                 .Compile();
         }
 

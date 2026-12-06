@@ -257,6 +257,33 @@ public sealed class SpawnerAuditTests : IDisposable
     }
 
     [Fact]
+    public void PropertyWrite_NestedRunInLeafSetter_DoesNotBlameTheOuterWrite()
+    {
+        // The nested write walks through a player; the outer write touches none. The nested run must not leave
+        // its player link behind for the outer write to be logged against.
+        var player = NewPlayer();
+        var creature = NewCreature();
+        creature.Controlled = true;
+        creature.ControlMaster = player;
+        var outer = new NestedWriteTestMobile();
+        _created.Add(outer);
+
+        var nested = ScriptCompiler.Compile("target.ControlMaster.Backpack.Hue = 5", ScriptKind.EntrySpawn);
+        NestedWriteTestMobile.NestedAction = () => ScriptRunner.Run(nested, _spawner, null, creature, null);
+        try
+        {
+            Run("target.NestedWrite = 1", null, outer);
+        }
+        finally
+        {
+            NestedWriteTestMobile.NestedAction = null;
+        }
+
+        var line = Assert.Single(_lines);
+        Assert.Contains("Backpack.Hue", line);
+    }
+
+    [Fact]
     public void Escape_HandlesQuotesBackslashesAndControlCharacters()
     {
         Assert.Equal("a" + Bs + "'b" + Bs + Bs + "c" + Bs + "r" + Bs + "n" + Bs + "u0001", SpawnerAudit.Escape("a'b" + Bs + "c" + (char)13 + (char)10 + (char)1));
@@ -270,5 +297,18 @@ public sealed class SpawnerAuditTests : IDisposable
         var line = Assert.Single(_lines);
         Assert.DoesNotContain('\n', line);
         Assert.Contains("old='a" + Bs + "' new=" + Bs + "'x" + Bs + "nb' new='ok'", line);
+    }
+}
+
+/// <summary>A mobile whose script-writable property runs a nested script from its setter (final review M3).</summary>
+public class NestedWriteTestMobile : Mobile
+{
+    public static Action NestedAction { get; set; }
+
+    [CommandProperty(AccessLevel.GameMaster)]
+    public int NestedWrite
+    {
+        get => 0;
+        set => NestedAction?.Invoke();
     }
 }
