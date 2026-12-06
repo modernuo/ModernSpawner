@@ -147,15 +147,16 @@ public sealed class ScriptAccessTests : IDisposable
     [Theory]
     [InlineData("trigMob.AccessLevel = 4")]
     [InlineData("trigMob.accesslevel = 4")]
-    [InlineData("local a = trigMob.Account")]
-    [InlineData("local s = trigMob.Serial")]
-    [InlineData("local d = target.Deleted")]
+    [InlineData("trigMob.Account = nil")]
     [InlineData("trigMob.Player = false")]
-    [InlineData("local s = trigMob.Combatant.Serial")]
-    [InlineData("local s = spawner.Serial")]
+    [InlineData("target.Deleted = true")]
+    [InlineData("trigMob.Serial = 5")]
+    [InlineData("trigMob.Account.Banned = true")]
+    [InlineData("trigMob.Combatant.AccessLevel = 4")]
     public void DenyList_AccessLevel_AtDeveloperLevel_IsDenied(string source)
     {
-        // Ruling R4: the deny-list is checked on segment names at compile time, at every level.
+        // Rulings R4 and R14: a write path may not name any of the five deny-listed names, in any segment. The
+        // check is on segment names at compile time, at every level.
         ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Developer);
 
         var error = CompileError(source);
@@ -163,10 +164,35 @@ public sealed class ScriptAccessTests : IDisposable
         Assert.Contains("access denied", error.Message);
     }
 
-    [Fact]
-    public void DenyList_IsCompileError_InWhenConditions()
+    [Theory]
+    [InlineData("local a = trigMob.Account", ScriptKind.EntrySpawn)]
+    [InlineData("local n = trigMob.account.Username", ScriptKind.EntrySpawn)]
+    [InlineData("trigMob.Account", ScriptKind.TriggerWhen)]
+    [InlineData("trigMob.Account ~= nil", ScriptKind.TriggerWhen)]
+    public void DenyList_AccountRead_IsCompileError(string source, ScriptKind kind)
     {
-        Assert.Contains("access denied", CompileError("trigMob.AccessLevel > 0", ScriptKind.TriggerWhen).Message);
+        // Ruling R14: of the deny-listed names, reads are denied only Account.
+        ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Owner);
+
+        Assert.Contains("access denied", CompileError(source, kind).Message);
+    }
+
+    [Fact]
+    public void DenyList_AccessLevelRead_IsAllowed()
+    {
+        // Ruling R14: AccessLevel, Serial, Deleted and Player read through the normal [CommandProperty] gate.
+        var mobile = new PlayerMobile { Player = true };
+        try
+        {
+            Assert.Equal(AccessLevel.Player, mobile.AccessLevel);
+            Assert.True(When("trigMob.AccessLevel < 1", mobile));
+            Assert.True(When("trigMob.Player", mobile));
+            Assert.True(When("trigMob.Player == true and trigMob.AccessLevel == \"Player\"", mobile));
+        }
+        finally
+        {
+            mobile.Delete();
+        }
     }
 
     [Fact]

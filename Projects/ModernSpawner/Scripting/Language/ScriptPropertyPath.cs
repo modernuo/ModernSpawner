@@ -11,9 +11,11 @@ namespace Server.Engines.ModernSpawner.Scripting.Language;
 /// One property path after a root (<c>trigMob.Combatant.Hits</c>), bound when the script compiles and read or
 /// written many times (spec §5.6).
 /// <list type="bullet">
-/// <item>A fixed deny-list (<c>AccessLevel</c>, <c>Account</c>, <c>Serial</c>, <c>Deleted</c>, <c>Player</c>)
-/// is checked on every segment name, ignoring case, at every level. It needs no type, so it is a compile
-/// error, and it is checked again at run time for paths built without the binder.</item>
+/// <item>A fixed deny-list is checked on every segment name, ignoring case, at every level (ruling R14):
+/// a write path may not name <c>AccessLevel</c>, <c>Account</c>, <c>Serial</c>, <c>Deleted</c> or
+/// <c>Player</c>; a read path may not name <c>Account</c>, and reads the [CommandProperty] gate allows for the
+/// others stay possible (<c>when: trigMob.Player</c>). It needs no type, so it is a compile error, and it is
+/// checked again at run time for paths built without the binder.</item>
 /// <item><c>spawner</c> and <c>entry</c> paths resolve at compile time through
 /// <see cref="ScriptVisibleProperties" />.</item>
 /// <item>Every other root resolves per runtime type through
@@ -29,7 +31,9 @@ public sealed class ScriptPropertyPath
 {
     private const int MaxEnumBoxes = 64;
 
-    private static readonly string[] _denyList = ["AccessLevel", "Account", "Serial", "Deleted", "Player"];
+    // Ruling R14: writes are denied all five names; reads are denied only Account.
+    private static readonly string[] _writeDenyList = ["AccessLevel", "Account", "Serial", "Deleted", "Player"];
+    private static readonly string[] _readDenyList = ["Account"];
 
     // Every resolved chain, so a path that meets a type another path already resolved compiles nothing.
     private static readonly Dictionary<(Type, string, PropertyAccess, AccessLevel), Chain> _chains = new();
@@ -54,7 +58,7 @@ public sealed class ScriptPropertyPath
         Line = line;
         Column = column;
 
-        CompileError = CheckDenyList(segments);
+        CompileError = CheckDenyList(segments, access);
         if (isVisibleRoot)
         {
             CompileError ??= BindVisible(visibleRoot, out _fixed);
@@ -105,10 +109,14 @@ public sealed class ScriptPropertyPath
         };
     }
 
-    /// <summary>Whether <paramref name="name" /> is on the deny-list, ignoring case.</summary>
-    public static bool IsDenied(string name)
+    /// <summary>
+    /// Whether <paramref name="name" /> is denied to <paramref name="access" />, ignoring case (ruling R14): any
+    /// write access checks the write list, a read checks only the read list.
+    /// </summary>
+    public static bool IsDenied(string name, PropertyAccess access)
     {
-        foreach (var denied in _denyList)
+        var denyList = (access & PropertyAccess.Write) != 0 ? _writeDenyList : _readDenyList;
+        foreach (var denied in denyList)
         {
             if (string.Equals(denied, name, StringComparison.OrdinalIgnoreCase))
             {
@@ -353,13 +361,15 @@ public sealed class ScriptPropertyPath
         return null;
     }
 
-    private static string CheckDenyList(string[] segments)
+    private static string CheckDenyList(string[] segments, PropertyAccess access)
     {
         foreach (var segment in segments)
         {
-            if (IsDenied(segment))
+            if (IsDenied(segment, access))
             {
-                return $"access denied: scripts may not read or write '{segment}'";
+                return (access & PropertyAccess.Write) != 0
+                    ? $"access denied: scripts may not write through or to '{segment}'"
+                    : $"access denied: scripts may not read '{segment}'";
             }
         }
 
