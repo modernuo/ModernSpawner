@@ -101,15 +101,16 @@ Players never interact with it directly; they experience its output.
 
 | Feature | Status | v1 target |
 |---|---|---|
-| Language | Not started: the slash DSL is still the runtime language; the expression engine is separate | One language: statements over the expression engine (**D4**) |
-| Hooks | Partial: 4 spawner + 2 entry hooks; no entry `condition` | Same, plus entry `condition` evaluated before each spawn of that entry |
-| Actions | Not started: the 12 DSL commands; no `goto(subgroup)`, `give`, `setOn` | Same set as functions, plus `goto(subgroup)`, `give(item)`, `setOn(target, …)`; `COMMAND` deliberately excluded |
-| Conditionals | Partial: a conditional expression exists; no `if` statement | `if … then … [else …]` statements |
-| Values | Partial: the expression engine has hex literals and `random()`; the DSL does not use it | expression values everywhere; hex literals; random(); property paths with `.` |
-| Coercion | Partial: int, double, bool, string and enums; no hex, `TimeSpan`, `Point3D` or serial refs; a failed conversion falls back to a default instead of an error | Full matrix incl. hex, `TimeSpan`, `Point3D`, enums, serial refs; failures are errors, not exceptions |
-| Validation and errors | Partial: compile errors are returned; runtime errors are only logged, with no GM broadcast | Compile errors returned to the caller (gump shows them); runtime errors logged and broadcast to online GMs once per spawner per minute |
-| Re-entrancy | Done: events a script raises inside a cycle are queued, not nested, and the drain stops at 10 per spawner per round | Depth limit 10 (XmlSpawner parity) |
-| Persistence | Partial: spawner scripts in the registry, entry scripts cached by source; the registry has no removal, so deleted spawners leave scripts behind | Registry with removal on delete; entry scripts cached by source |
+| Language | Done: a strict Lua subset, compiled once and run on pooled frames; one language for all hooks and `when:` | One language: statements over the expression engine (**D4**) |
+| Hooks | Partial: 4 spawner + 2 entry hooks; no entry `condition` (PR 2) | Same, plus entry `condition` evaluated before each spawn of that entry |
+| Actions | Done for the Tier-1 set: `cancel`, `spawn`, `despawn`, `goto`, `activate`, `deactivate`, `add`, `equip`, `give`, `take`, `freeze`, `delete`, `msg`, `say`, `broadcast`, `sound`, `effect`, `setOn`; `COMMAND` deliberately excluded. Cross-spawner actions are Tier 2 by design | Local actions only in Tier 1; cross-spawner actions through behaviours (Tier 2) |
+| Conditionals | Done: `if … then … elseif … else … end` statements | `if … then … [else …]` statements |
+| Values | Done: locals, hex literals, `random()`, property paths with `.`, Lua truthiness and `and`/`or` | expression values everywhere; hex literals; random(); property paths with `.` |
+| Coercion | Done: the full matrix (numbers, hex, `TimeSpan`, `Point3D`, enums, map names); a failed conversion is a runtime failure, not a default. Known gap: enum and decimal property writes still box | Full matrix; failures are errors, not exceptions |
+| Validation and errors | Partial: compile half done (errors with line and column returned to the caller; gumps show them); runtime errors logged, GM broadcast pending (PR 2) | Compile errors returned to the caller; runtime errors logged and broadcast to online GMs once per spawner per minute |
+| Re-entrancy | Done: events a script raises inside a cycle are queued, not nested, and the drain stops at 10 per spawner per round; nested script runs are limited to 10 | Depth limit 10 (XmlSpawner parity) |
+| Persistence | Done: scripts stored on the spawner as plain strings; no registry | Scripts stored on the spawner and entry as strings; compiled programs cached by source |
+| Access and audit | Done: shard access levels (`modernSpawner.access.*`), a script level with outranking and deny-list checks, audit log of script saves and player-touching actions | Settings in `modernuo.json`; audit through ModernUO's command log |
 
 ### 5.4 Positioning
 
@@ -140,7 +141,7 @@ Players never interact with it directly; they experience its output.
 | Binary world save | Partial: schemas in `Migrations/`, tool manifest in `.config/`; no binary save/load round-trip test | Tested; `Migrations/*.v0.json` generated; tool manifest in repo |
 | ModernUO DTO (`[ExportSpawners`/`[ImportSpawners`) | Done: round-trip tests cover entries, scripts, triggers and cycle state | Canonical, lossless (**D5**) |
 | Own JSON (`modernspawner/v1/spawner.json`) | Not started: still used by the commands and the file manager | Removed |
-| YAML script format | Not started: still read and written by the file manager | Removed; scripts are strings in the DTO |
+| YAML script format | Done (Removed): scripts are strings in the DTO | Removed; scripts are strings in the DTO |
 | Entry `Properties` syntax | Partial: entries use ModernUO's `Properties`; the property builder still emits the `/`-separated syntax with `{min-max}` ranges | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
 | Export/import gump | Partial: file names are resolved under `Core.BaseDirectory` and rooted, `..` and subfolder names are rejected; the gump still writes own-JSON/YAML, not the DTO path | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
 
@@ -212,7 +213,8 @@ stated conditions.
 | **D1** | Entry ownership | Change ModernUO: abstract entry ownership (`architecture.md` §4), including any streamlining of `BaseSpawner` that makes it more agnostic. **Condition:** no performance regression; trade-offs reported before merge | **Ruled** |
 | **D2** | Trigger semantics | State machine: gate set (windows) + bounded pending-cycle queue (events); `architecture.md` §5. **Condition:** no per-tick/per-movement cost growth at 12k+ spawners; implementation reviewed | **Ruled and implemented** (perf condition met) |
 | **D3** | Skill trigger source | Upstream `SkillEvents.SkillUsed` hook (ModernUO #2636) | **Ruled** |
-| **D4** | Script language | Retire ModernSpawner's current `SET/Hits/100` command syntax (a copy of XmlSpawner's style, not XmlSpawner itself); add statements and actions on top of the existing, tested expression engine rather than writing a new engine | **Ruled** (retire); statement design pending review |
+| **D4** | Script language | Retire ModernSpawner's current `SET/Hits/100` command syntax (a copy of XmlSpawner's style, not XmlSpawner itself); add statements and actions on top of the existing, tested expression engine rather than writing a new engine | **Ruled and implemented (Tier 1)** |
+| **D4** Tier 2 | Behaviours | A C# `SpawnerBehavior` seam for cross-spawner actions and encounter logic that scripts deliberately cannot express; designed in the D4 design, built in a later PR (`architecture.md` §6.8) | **Ruled** (planned) |
 | **D5** | Canonical export format | ModernUO `SpawnerDto`; own JSON and YAML removed; generalise upstream where needed | **Ruled** |
 | **D6** | Entry `Properties` syntax | ModernUO's `Name Value` pairs; ranges/expressions live in entry scripts | **Ruled** |
 | **D7** | Long-script authoring | External staff tool with an authenticated channel to the server (offline authoring alone is insufficient: staff have no box access). A structured, non-free-text gump representation of the expression language is a second option to explore. Gumps show read-only previews meanwhile | **Ruled** (direction); design pending |

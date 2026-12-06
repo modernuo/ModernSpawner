@@ -146,6 +146,14 @@ single slot.
 
 ## 5. Keyword and condition translation
 
+The translation targets the Tier-1 script language and its action set (`architecture.md` §6.3): a strict
+Lua subset with `~=`, `nil`, `..`, `local` and `if … end`, and the local actions `cancel`, `spawn`,
+`despawn`, `goto`, `add`, `equip`, `give`, `take`, `freeze`, `delete`, `msg`, `say`, `broadcast`, `sound`,
+`effect` and `setOn`. Cross-spawner keywords (`SPAWN`, `DESPAWN`, `ACTIVATE`, `DEACTIVATE` and `SETONMOB`
+aimed at another spawner by name, `GETONSPAWN`/`SETONSPAWN`) are Tier 2: the importer stops importing them
+with a report line (PR 3). Rows below that emit a cross-spawner or `findMobile`/`findSerial` call describe
+the older plan and are superseded by this note.
+
 Condition grammar (`BaseXmlSpawner.TestItemProperty` family): `prop op value` with `=`, `!=`/`!`, `<`, `>`,
 `<=`, `>=`, `~` (not), joined by `&` and `|`, operands `prop`, `TRIGMOB.prop`, `GETONTHIS,…`, literals.
 
