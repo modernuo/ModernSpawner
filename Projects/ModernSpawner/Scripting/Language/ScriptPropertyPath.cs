@@ -224,15 +224,23 @@ public sealed class ScriptPropertyPath
             throw Error($"'{Display}' cannot be written");
         }
 
-        if (!chain.OwnerGetter(root, out var owner))
-        {
-            throw NilIntermediate("write");
-        }
-
-        // Ruling R15: the object that owns the leaf may not outrank the script level.
-        if (ScriptAccessGuard.Outranks(owner))
+        // Ruling R15, as ModernUO's Properties.WalkChain does: the root, every object reached on the way and the
+        // leaf's owner are each checked before anything is written; any that outranks the script level fails it.
+        if (ScriptAccessGuard.Outranks(root))
         {
             throw Error(ScriptAccessGuard.OutranksMessage);
+        }
+
+        switch (chain.OwnerGetter(root, out var owner))
+        {
+            case WalkResult.NilLink:
+                {
+                    throw NilIntermediate("write");
+                }
+            case WalkResult.Outranks:
+                {
+                    throw Error(ScriptAccessGuard.OutranksMessage);
+                }
         }
 
         if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
@@ -417,6 +425,20 @@ public sealed class ScriptPropertyPath
         Enum
     }
 
+    /// <summary>How walking a write chain to the leaf's owner ended.</summary>
+    private enum WalkResult : byte
+    {
+        Ok,
+        NilLink,
+        Outranks
+    }
+
+    /// <summary>
+    /// Walks a write chain to the object that owns the leaf, checking every object it reaches with
+    /// <see cref="ScriptAccessGuard.Outranks" />.
+    /// </summary>
+    private delegate WalkResult OwnerWalker(object root, out object owner);
+
     /// <summary>Reads a chain's leaf; false when a link before the leaf is null.</summary>
     private delegate bool ChainGetter<T>(object root, out T value);
 
@@ -443,7 +465,7 @@ public sealed class ScriptPropertyPath
         public ChainGetter<object> ObjectGetter { get; private init; }
 
         /// <summary>The object that owns the leaf (the root for a one-segment path); write chains only.</summary>
-        public ChainGetter<object> OwnerGetter { get; private init; }
+        public OwnerWalker OwnerGetter { get; private init; }
 
         /// <summary>Sets the leaf on its owner; write chains only.</summary>
         public Action<object, object> LeafSetter { get; private init; }
@@ -547,20 +569,46 @@ public sealed class ScriptPropertyPath
             return Expression.Lambda<ChainGetter<T>>(Expression.Block(typeof(bool), variables, body), root, result).Compile();
         }
 
-        private static ChainGetter<object> CompileOwnerGetter(Type rootType, PropertyInfo[] properties)
+        /// <summary>
+        /// Compiles the walk to the leaf's owner. Write chains have only reference links before the leaf
+        /// (<see cref="Validate" />), so each one is null-checked and then checked against the script level. The
+        /// root is checked by the caller.
+        /// </summary>
+        private static OwnerWalker CompileOwnerGetter(Type rootType, PropertyInfo[] properties)
         {
             var root = Expression.Parameter(typeof(object), "root");
             var result = Expression.Parameter(typeof(object).MakeByRefType(), "owner");
-            var exit = Expression.Label(typeof(bool), "exit");
+            var exit = Expression.Label(typeof(WalkResult), "exit");
+            var outranks = typeof(ScriptAccessGuard).GetMethod(nameof(ScriptAccessGuard.Outranks))!;
             var variables = new List<ParameterExpression>();
             var body = new List<Expression>();
 
-            var owner = Navigate(Expression.Convert(root, rootType), properties, exit, variables, body);
+            Expression current = Expression.Convert(root, rootType);
+            for (var i = 0; i < properties.Length - 1; i++)
+            {
+                var type = properties[i].PropertyType;
+                var link = Expression.Variable(type, properties[i].Name);
+                variables.Add(link);
+                body.Add(Expression.Assign(link, Expression.Property(current, properties[i])));
+                body.Add(
+                    Expression.IfThen(
+                        Expression.ReferenceEqual(link, Expression.Constant(null, type)),
+                        Expression.Return(exit, Expression.Constant(WalkResult.NilLink))
+                    )
+                );
+                body.Add(
+                    Expression.IfThen(
+                        Expression.Call(outranks, Expression.Convert(link, typeof(object))),
+                        Expression.Return(exit, Expression.Constant(WalkResult.Outranks))
+                    )
+                );
+                current = link;
+            }
 
-            body.Add(Expression.Assign(result, Expression.Convert(owner, typeof(object))));
-            body.Add(Expression.Label(exit, Expression.Constant(true)));
+            body.Add(Expression.Assign(result, Expression.Convert(current, typeof(object))));
+            body.Add(Expression.Label(exit, Expression.Constant(WalkResult.Ok)));
 
-            return Expression.Lambda<ChainGetter<object>>(Expression.Block(typeof(bool), variables, body), root, result)
+            return Expression.Lambda<OwnerWalker>(Expression.Block(typeof(WalkResult), variables, body), root, result)
                 .Compile();
         }
 

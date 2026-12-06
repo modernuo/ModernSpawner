@@ -349,6 +349,58 @@ public sealed class ScriptAccessTests : IDisposable
     }
 
     [Fact]
+    public void Write_ThroughHigherPrivilegedRoot_IsDenied()
+    {
+        // As ModernUO's Properties.WalkChain: the Administrator root outranks the script even though the leaf's
+        // owner, a Player-level combatant the Administrator references but does not hold, would pass alone.
+        var admin = new PlayerMobile { AccessLevel = AccessLevel.Administrator };
+        var player = new PlayerMobile { Hue = 3 };
+        try
+        {
+            admin.Combatant = player;
+            Assert.Same(player, admin.Combatant);
+
+            var error = ExecuteFailing(CompileValid("trigMob.Combatant.Hue = 5"), admin);
+
+            Assert.Equal(ScriptAccessGuard.OutranksMessage, error.Reason);
+            Assert.Equal(3, player.Hue);
+        }
+        finally
+        {
+            admin.Delete();
+            player.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_ThroughHigherPrivilegedIntermediate_IsDenied()
+    {
+        // Player root, Administrator in the middle, Player-level leaf owner: the intermediate fails the write.
+        var player = new PlayerMobile();
+        var admin = new PlayerMobile { AccessLevel = AccessLevel.Administrator };
+        var other = new PlayerMobile { Hue = 3 };
+        try
+        {
+            player.Combatant = admin;
+            admin.Combatant = other;
+
+            var error = ExecuteFailing(CompileValid("trigMob.Combatant.Combatant.Hue = 5"), player);
+
+            Assert.Equal(ScriptAccessGuard.OutranksMessage, error.Reason);
+            Assert.Equal(3, other.Hue);
+
+            // Reads through the same chain are unaffected.
+            Assert.True(When("trigMob.Combatant.Combatant.Hue == 3", player));
+        }
+        finally
+        {
+            player.Delete();
+            admin.Delete();
+            other.Delete();
+        }
+    }
+
+    [Fact]
     public void NoCommandProperty_IsUnreachable()
     {
         // Mobile.NextCombatTime is public but has no [CommandProperty].
