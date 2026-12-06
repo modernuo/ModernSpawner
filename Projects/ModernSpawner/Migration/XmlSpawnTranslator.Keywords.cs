@@ -303,6 +303,14 @@ public static partial class XmlSpawnTranslator
         var inner = new List<string>();
         AddGuarded(inner, probability, [statement]);
         AddTrigMobGuarded(lines, inner);
+
+        // take() counts items one by one; XmlSpawner removed the first match whole, or the quantity from a stack.
+        state.Approximations.Add(
+            quantity != null
+                ? $"{raw} (takes up to {quantity} matching items; XmlSpawner removed the first matching item whole, " +
+                  $"or {quantity} from a stack)"
+                : $"{raw} (takes 1 matching item; XmlSpawner removed the first matching item whole)"
+        );
     }
 
     /// <summary>
@@ -342,6 +350,11 @@ public static partial class XmlSpawnTranslator
 
         lines.Add($"goto({subgroup})");
         lines.Add($"{SpawnerRoot}.HoldSequence = true");
+
+        // goto() does nothing unless the spawner is already sequential; XmlSpawner's GOTO switched it on.
+        state.Approximations.Add(
+            $"{raw} (takes effect only on a sequential spawner; XmlSpawner also switched the spawner to sequential)"
+        );
     }
 
     /// <summary>Wraps <paramref name="inner" /> in <c>if trigMob then … end</c> (Q9); nothing when it is empty.</summary>

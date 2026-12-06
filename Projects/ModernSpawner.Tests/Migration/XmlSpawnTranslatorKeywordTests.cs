@@ -175,6 +175,13 @@ public sealed class XmlSpawnTranslatorKeywordTests : IDisposable
         var t = Translate("TAKE,1,3/Quest Token");
 
         AssertAction(t, "if trigMob then\ntake(trigMob, \"Item\", \"Quest Token\", 3)\nend");
+        Assert.Equal(
+            [
+                "TAKE,1,3/Quest Token (takes up to 3 matching items; XmlSpawner removed the first matching item whole, " +
+                "or 3 from a stack)"
+            ],
+            t.Approximations
+        );
     }
 
     [Fact]
@@ -204,6 +211,8 @@ public sealed class XmlSpawnTranslatorKeywordTests : IDisposable
         var t = Translate("TAKEBYTYPE,1,2/Gold");
 
         AssertAction(t, "if trigMob then\ntake(trigMob, \"Gold\", nil, 2)\nend");
+        var line = Assert.Single(t.Approximations);
+        Assert.StartsWith("TAKEBYTYPE,1,2/Gold (takes up to 2 matching items;", line);
     }
 
     [Fact]
@@ -212,12 +221,29 @@ public sealed class XmlSpawnTranslatorKeywordTests : IDisposable
         var t = Translate("TAKEBYTYPE/Gold");
 
         AssertAction(t, "if trigMob then\ntake(trigMob, \"Gold\")\nend");
+        Assert.Equal(
+            ["TAKEBYTYPE/Gold (takes 1 matching item; XmlSpawner removed the first matching item whole)"],
+            t.Approximations
+        );
+    }
+
+    [Fact]
+    public void Goto_is_an_approximation()
+    {
+        var t = Translate("GOTO/3");
+
+        AssertAction(t, "goto(3)\nspawner.HoldSequence = true");
+        Assert.Equal(
+            [
+                "GOTO/3 (takes effect only on a sequential spawner; XmlSpawner also switched the spawner to sequential)"
+            ],
+            t.Approximations
+        );
     }
 
     [Theory]
     [InlineData("SPAWN,2", "spawn(2)")]
     [InlineData("DESPAWN,2", "despawn(2)")]
-    [InlineData("GOTO/3", "goto(3)\nspawner.HoldSequence = true")]
     [InlineData("EFFECT,14201,15", "effect(14201, 10, 15)")]
     [InlineData("EFFECT,14201", "effect(14201)")]
     [InlineData("SOUND,500", "sound(500)")]
