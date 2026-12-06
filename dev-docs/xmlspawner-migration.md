@@ -192,7 +192,7 @@ shard-wide, and `broadcast` is local.
 
 ## 5. Keyword and condition translation
 
-The translation targets the Tier-1 script language and its local actions (`architecture.md` §6.3). Emitted
+The translation targets the Tier-1 script language and its local actions (`architecture/script-language.md` §4). Emitted
 scripts are the Lua subset: `~=`, `nil`, `..`, `and`/`or`/`not`, one statement per line. Every emitted script is
 compiled at import. Nothing is stored that does not compile.
 

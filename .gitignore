@@ -24,3 +24,6 @@
 # Local test shard and machine-specific dev scripts
 /tools/
 /.testshard/
+
+# Local doc-index build (rf-agent doc-index)
+/dev-docs/.doc-index/

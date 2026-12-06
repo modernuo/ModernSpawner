@@ -92,7 +92,7 @@ Players never interact with it directly; they experience its output.
 | Game-time window | Done: re-registers on a map change and on a same-map move that changes `X / 16` | Constant derived from `Clock.SecondsPerUOMinute`; recomputed on a map change or a move that shifts the local clock (`X / 16`) |
 | Wall-clock window | Partial: day/month filters apply to the open edge only; recurrence is exposed only as day/month filters | Day/month filters apply to the open edge only; weekly/monthly recurrence exposed |
 | Legacy `timeofday` | Done | Retired as a trigger class; parses only as an alias onto `game_time_window` (importer maps to it) |
-| Gate vs fire semantics | Done | Implemented as a state machine (gate set + bounded pending-cycle queue); tick precedence and event/administration transition table in `architecture.md` §5 |
+| Gate vs fire semantics | Done | Implemented as a state machine (gate set + bounded pending-cycle queue); tick precedence and event/administration transition table in `architecture/triggers.md` §2 |
 | Triggers on stopped spawners | Done | Implemented: registered whenever `TriggerActivated`, independent of `Running`; an event on a stopped spawner queues a cycle and only starts the timer when the trigger carries `wake:true` |
 | Composition (AND/OR) | Done as scoped | Implemented as scoped for v1: implicit OR across triggers plus a per-trigger `when:` expression; migration folds XmlSpawner's conjunctive proximity+speech+property triggers into one `speech` trigger with a `when:` condition; explicit AND groups still deferred |
 | Definition grammar | Done | Implemented: one grammar per trigger's `Serialize()`; `wake:`/`mode:`/`when:` tokens are a suffix recognised only after each grammar's positional list; gumps and importers construct trigger objects through the definition-list wrappers rather than writing strings directly |
@@ -212,11 +212,11 @@ stated conditions.
 | ID | Question | Decision | Status |
 |---|---|---|---|
 | **D0** | Distribution: source submodule vs DLL | Source submodule for v1; DLL later | Open (default assumed) |
-| **D1** | Entry ownership | Change ModernUO: abstract entry ownership (`architecture.md` §4), including any streamlining of `BaseSpawner` that makes it more agnostic. **Condition:** no performance regression; trade-offs reported before merge | **Ruled** |
-| **D2** | Trigger semantics | State machine: gate set (windows) + bounded pending-cycle queue (events); `architecture.md` §5. **Condition:** no per-tick/per-movement cost growth at 12k+ spawners; implementation reviewed | **Ruled and implemented** (perf condition met) |
+| **D1** | Entry ownership | Change ModernUO: abstract entry ownership (`architecture/entries.md` §2), including any streamlining of `BaseSpawner` that makes it more agnostic. **Condition:** no performance regression; trade-offs reported before merge | **Ruled** |
+| **D2** | Trigger semantics | State machine: gate set (windows) + bounded pending-cycle queue (events); `architecture/triggers.md`. **Condition:** no per-tick/per-movement cost growth at 12k+ spawners; implementation reviewed | **Ruled and implemented** (perf condition met) |
 | **D3** | Skill trigger source | Upstream `SkillEvents.SkillUsed` hook (ModernUO #2636) | **Ruled** |
 | **D4** | Script language | Retire ModernSpawner's current `SET/Hits/100` command syntax (a copy of XmlSpawner's style, not XmlSpawner itself); add statements and actions on top of the existing, tested expression engine rather than writing a new engine | **Ruled and implemented (Tier 1)** |
-| **D4** Tier 2 | Behaviours | A C# `SpawnerBehavior` seam for cross-spawner actions and encounter logic that scripts deliberately cannot express; designed in the D4 design, built in a later PR (`architecture.md` §6.8) | **Ruled** (planned) |
+| **D4** Tier 2 | Behaviours | A C# `SpawnerBehavior` seam for cross-spawner actions and encounter logic that scripts deliberately cannot express; designed in the D4 design, built in a later PR (`architecture/script-language.md` §9) | **Ruled** (planned) |
 | **D5** | Canonical export format | ModernUO `SpawnerDto`; own JSON and YAML removed; generalise upstream where needed | **Ruled** |
 | **D6** | Entry `Properties` syntax | ModernUO's `Name Value` pairs; ranges/expressions live in entry scripts | **Ruled** |
 | **D7** | Long-script authoring | External staff tool with an authenticated channel to the server (offline authoring alone is insufficient: staff have no box access). A structured, non-free-text gump representation of the expression language is a second option to explore. Gumps show read-only previews meanwhile | **Ruled** (direction); design pending |
