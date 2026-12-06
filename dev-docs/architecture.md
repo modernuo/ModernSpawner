@@ -67,7 +67,10 @@ with plain `for` loops, filtering on `IsEligible && (bypassDeadlines || entry.Is
 base `Spawn(entry, out flags)` for the chosen entry. That base call positions the entity through the
 entry-aware `GetSpawnPosition(entry, spawned, map)` override (entry `PositioningRule`, else the entry's
 `SpawnAreaOffset`, else the spawner's own positioning) and, once placed, calls `OnSpawned(entry, spawned)`
-to apply the entry's loot template and `OnSpawnScript`. Each attempt then moves the entry's own
+to apply the entry's loot template and `OnSpawnScript`. An **action entry** (`IsActionEntry`: empty `SpawnedName`) skips `Spawn(entry, out flags)`.
+It runs the entry condition, then the spawn script with `target = nil`, and counts as placed with
+`Valid = None`. It never joins `Spawned`, so it never fills and is not part of `Count`; with no spawn script it
+does nothing. Each attempt then moves the entry's own
 `NextEligible`: its full delay after a placement, `min(30s, MinDelay)` after a failure. On death,
 `OnSpawnedDeath(entry, spawned, killer)` notifies `TriggerSystem` for kill triggers and runs the entry's
 `OnDespawnScript`.
@@ -161,7 +164,7 @@ Four formats:
 | Binary world save | generator | complete; round trip tested (`Binary_RoundTrip_RebuildsSpawnedOverModernEntries`) |
 | ModernUO `SpawnerDto` JSON | `ModernSpawner.Dto.cs` | complete: base fields (base `Group` included), `List<ModernSpawnerEntry>` entries, scripts, options, trigger definitions as `{ id, text }`, `maxPendingCycles`, the refractory range and cycle state; round trip tested, and `ToSpawner` registers the imported triggers. Runtime state — queued cycles, cooldowns, kill counts, `RefractoryUntil`, entry deadlines — is world-save only and never exported |
 | Own JSON `modernspawner/v1/spawner.json` | `SpawnerJsonExporter/Importer` | drops 8 entry fields, cooldowns, and the D2 fields the DTO carries (`maxPendingCycles`, the refractory range, trigger definition ids — triggers are bare strings, so ids are minted fresh on import); property syntax unusable (V-1) |
-| XmlSpawner `.xml` | `XmlSpawnerImporter` (`<Spawns><Points>`; `[ImportXmlSpawners`) | partial |
+| XmlSpawner `.xml` | `XmlSpawnerImporter` (`<Spawns><Points>`; `[ImportXmlSpawners`), spawn strings through `Migration/XmlSpawnTranslator` | partial: translated or stopped (`xmlspawner-migration.md` §4) |
 
 ### 2.7 Gumps and perf (`Gumps/`, `Perf/`)
 

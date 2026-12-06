@@ -384,12 +384,17 @@ known exception and allocate a little.
 
 ## 10. Coming from XmlSpawner
 
-The XmlSpawner importer translates what it can into this language and reports what it cannot.
+`[ImportXmlSpawners` translates what it can into this language. A spawner with anything it cannot translate imports
+stopped, with the original text and the reason in its Notes and in the report. Close matches (`TAKE`, `GOTO`,
+`MSG` with a hue, `SOUND`, `EQUIP`, `EFFECT` in a `SETONTRIGMOB` chain, `SETONTRIGMOB/DELETE`) import running and
+are listed as approximations.
 
 | XmlSpawner | ModernSpawner |
 |---|---|
 | `PlayerPropertyName` test such as `Karma<0` | `when:trigMob.Karma < 0` on the trigger |
-| `#CONDITION,expr/` on an entry | entry condition (§1); translating it is **planned**, not built yet |
+| `#CONDITION,expr/` on an entry | entry condition (§1); `TRIGMOB.` tests become `trigMob ~= nil and (…)` |
+| keyword entry such as `GIVE/…`, `SETONTRIGMOB/…`, `SPAWN,n` | an action entry: no type, runs its spawn script with `target = nil`, never counts as a spawn |
+| `ItemTriggerName`, `NoItemTriggerName` | `carries(trigMob, "Type", "name")` in the trigger's `when:` |
 | `/Prop/Value` on a spawn line | entry `Properties` in `Name Value` form |
 | `/Prop/RND,a,b` | entry OnSpawn `target.Prop = random(a, b)` |
 | `SETONTHIS/prop/value` | `spawner.Prop = value` (within the visible list, §5.2) |
@@ -398,7 +403,8 @@ The XmlSpawner importer translates what it can into this language and reports wh
 | `null` | `nil` |
 | `+` joining strings | `..` |
 
-These have no Tier-1 equivalent and are not imported: `SPAWN`, `DESPAWN`, `ACTIVATE` and `DEACTIVATE` aimed
-at another spawner by name, `SETONMOB`, `GETONSPAWN`/`SETONSPAWN`, teleporting to a named spawner, `GUMP`,
-`WAIT`/`WAITUNTIL` and `COMMAND`. Cross-spawner work belongs to Tier 2 behaviours, which will reach other
+These have no Tier-1 equivalent and are not imported (the spawner is stopped): `SPAWN` and `DESPAWN` with a
+spawner name, `ACTIVATE` and `DEACTIVATE` of another spawner, `SETONMOB`, `GETONSPAWN`/`SETONSPAWN`, teleporting
+to a named spawner, `GUMP`, `WAIT`/`WAITUNTIL`, `COMMAND`, item-special types such as `ARMOR` and `LOOTPACK`,
+and the positioning prefixes (`#XY`, `#WET` and the rest). Cross-spawner work belongs to Tier 2 behaviours, which will reach other
 spawners through saved references rather than names. The full mapping is in `xmlspawner-migration.md`.
