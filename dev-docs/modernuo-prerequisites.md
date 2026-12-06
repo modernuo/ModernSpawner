@@ -19,6 +19,10 @@ per-movement paths without a measurement, because shards run 12k+ spawners.
 | [#2636](https://github.com/modernuo/ModernUO/pull/2636) | `SkillEvents.SkillUsed` (`Action<Mobile, Skill, bool>`, `Server.Misc`) raised once per attempt from the four `Mobile_SkillCheck*` handlers; `InternalsVisibleTo("ModernSpawner.Tests")` on `Server.csproj` | D3 skill triggers subscribe cross-assembly; the test fixture seeds `Core._now`; submodule at `309fcfeb2` |
 | [#2640](https://github.com/modernuo/ModernUO/pull/2640) | `BaseSpawner.OnTick` made `virtual`; `SpawnerDto`/`ApplyDto` carry the `group` flag | D2 needs a tick gate that does not also gate manual `Spawn()` — the non-virtual `OnTick` called the same virtual `Spawn()` every manual path uses; `group` was binary-persisted but absent from the DTO. Submodule at `c02909e2c` |
 
+The submodule tracks ModernUO `main` at `a05138f51` (.NET 11, C# 15). Since `c02909e2c`, upstream changed
+`IRecurrencePattern.GetNextOccurrence` to take the series start (`startUtc`); `TimeWindowRecurrencePattern`
+treats it as an inclusive lower bound because it has no cadence of its own.
+
 ## Planned (see `architecture.md` §4–§5, §11; decisions D1, D2, D3, D11, D12)
 
 - `[ImportSpawners`: GUID-based replacement, preserve `running`, no unconditional `Respawn()`.
