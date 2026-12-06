@@ -1755,6 +1755,21 @@ public class TriggerStateMachineTests
             // The nested event never ran inside the cycle that raised it: every probe call saw a
             // spawn count one lower than the cycle it belonged to.
             Assert.True(ReentrantProbeRule.NeverNested);
+
+            // The retained slot is retried, not stranded: the capped drain armed the timer, and the
+            // next tick runs the waiting cycle. The probe stops raising events first, so that cycle
+            // queues nothing behind it.
+            Assert.True(spawner.Running);
+            Assert.True(spawner.End <= Core.Now);
+            ReentrantProbeRule.Reset();
+
+            // The ten spawns pushed the entry's own deadline out, and a tick cycle honours it (T5
+            // before T6), so let it elapse before the tick.
+            ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
+            spawner.OnTick();
+
+            Assert.Equal(11, spawner.Spawned.Count);
+            Assert.Equal(0, spawner.PendingCycleCount);
         }
         finally
         {
@@ -1783,9 +1798,12 @@ public class TriggerStateMachineTests
             Assert.Equal(11, spawner.Spawned.Count);
             Assert.Equal(1, spawner.PendingCycleCount);
 
-            // ...and that next tick actually comes: the capped drain armed the timer for it rather
-            // than leaving the slot to whatever else might happen to arm the spawner.
+            // ...and that next tick actually comes: the tick that hit the cap re-armed the timer at
+            // the earliest entry deadline, which is when T5 lets the retained slot run. (The event
+            // path has no tick to re-arm it, so there the cap arms it itself; see
+            // Script_ReentrantEvent_IsQueuedAndBoundedByTheRecursionLimit.)
             Assert.True(spawner.Running);
+            Assert.True(spawner.NextSpawn > TimeSpan.Zero);
 
             ExternalTriggerProbeRule.Reset();
 
