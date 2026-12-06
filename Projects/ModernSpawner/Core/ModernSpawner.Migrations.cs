@@ -53,4 +53,36 @@ public partial class ModernSpawner
         _refractoryUntil = default;
         _triggerStateList = [];
     }
+
+    /// <summary>
+    /// v1 -> v2. Adds the saved auto-reset stamp. A v1 save never stored it, so it loads unstamped and
+    /// the countdown starts at the first spawn after load, as it did before.
+    /// </summary>
+    /// <param name="content">The v1 payload.</param>
+    private void MigrateFrom(V1Content content)
+    {
+        _spawnEntries = content.SpawnEntries;
+        _onActivateScriptSerial = content.OnActivateScriptSerial;
+        _onDeactivateScriptSerial = content.OnDeactivateScriptSerial;
+        _onBeforeSpawnScriptSerial = content.OnBeforeSpawnScriptSerial;
+        _onAfterSpawnScriptSerial = content.OnAfterSpawnScriptSerial;
+        _useSmartPositioning = content.UseSmartPositioning;
+        _returnToSpawnOnIdle = content.ReturnToSpawnOnIdle;
+        _maxZDelta = content.MaxZDelta;
+        _triggerDefs = content.TriggerDefs;
+        _triggerActivated = content.TriggerActivated;
+        _notes = content.Notes;
+        _cycleMode = content.CycleMode;
+        _currentSubgroup = content.CurrentSubgroup;
+        _sequentialResetTime = content.SequentialResetTime;
+        _sequentialResetTo = content.SequentialResetTo;
+        _holdSequence = content.HoldSequence;
+        _pendingSlots = content.PendingSlots;
+        _maxPendingCycles = content.MaxPendingCycles;
+        _refractoryMin = content.RefractoryMin;
+        _refractoryMax = content.RefractoryMax;
+        _refractoryUntil = content.RefractoryUntil ?? default; // save-flagged: absent when it was default
+        _triggerStateList = content.TriggerStateList;
+        _lastSequenceAdvance = default;
+    }
 }

@@ -16,7 +16,7 @@ namespace Server.Engines.ModernSpawner;
 /// Owns a list of <see cref="ModernSpawnerEntry"/> through ModernUO's entry-ownership contract, so
 /// every base spawn path (Spawn, Defrag, Remove, RemoveAllEntries) runs over the modern entries.
 /// </summary>
-[SerializationGenerator(1)]
+[SerializationGenerator(2)]
 public partial class ModernSpawner : Spawner
 {
     // Owned here so the base contract runs over ModernSpawnerEntry; null until the first entry.
@@ -206,8 +206,13 @@ public partial class ModernSpawner : Spawner
 
     private bool ShouldSerializeRefractoryUntil() => _refractoryUntil != default;
 
-    // When the last spawn happened, used to enforce SequentialResetTime.
-    private DateTime _lastSequenceAdvance = DateTime.MinValue;
+    // When the sequence last moved, used to enforce SequentialResetTime. Saved so a restart does not
+    // start the auto-reset countdown over; default means "not stamped yet".
+    [SerializableField(22, getter: "private", setter: "private")]
+    [SaveFlag(nameof(ShouldSerializeLastSequenceAdvance))]
+    private DateTime _lastSequenceAdvance;
+
+    private bool ShouldSerializeLastSequenceAdvance() => _lastSequenceAdvance != default;
 
     // Trigger state flags - set by TriggerSystem when triggers are registered/unregistered
     private bool _hasSpeechTriggers;
@@ -665,7 +670,7 @@ public partial class ModernSpawner : Spawner
         }
 
         CurrentSubgroup = subgroup;
-        _lastSequenceAdvance = Core.Now;
+        LastSequenceAdvance = Core.Now;
     }
 
     /// <summary>
@@ -680,7 +685,7 @@ public partial class ModernSpawner : Spawner
         }
 
         CurrentSubgroup = _currentSubgroup + 1;
-        _lastSequenceAdvance = Core.Now;
+        LastSequenceAdvance = Core.Now;
     }
 
     /// <summary>
@@ -695,7 +700,7 @@ public partial class ModernSpawner : Spawner
         }
 
         CurrentSubgroup = _sequentialResetTo;
-        _lastSequenceAdvance = Core.Now;
+        LastSequenceAdvance = Core.Now;
     }
 
     private void MaybeAutoResetSequence()
@@ -707,9 +712,9 @@ public partial class ModernSpawner : Spawner
             return;
         }
 
-        if (_lastSequenceAdvance == DateTime.MinValue)
+        if (_lastSequenceAdvance == default)
         {
-            _lastSequenceAdvance = Core.Now;
+            LastSequenceAdvance = Core.Now;
             return;
         }
 
@@ -717,7 +722,7 @@ public partial class ModernSpawner : Spawner
             _currentSubgroup != _sequentialResetTo)
         {
             CurrentSubgroup = _sequentialResetTo;
-            _lastSequenceAdvance = Core.Now;
+            LastSequenceAdvance = Core.Now;
         }
     }
 

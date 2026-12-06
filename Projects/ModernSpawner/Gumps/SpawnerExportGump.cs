@@ -216,7 +216,7 @@ public class SpawnerExportGump : DynamicGump
                 break;
 
             case ButtonId_OpenFolder:
-                from.SendMessage($"Export folder: {Path.GetFullPath(SpawnerFileManager.ExportDirectory)}");
+                from.SendMessage($"Export folder: {SpawnerFileManager.ExportRoot}");
                 break;
         }
 

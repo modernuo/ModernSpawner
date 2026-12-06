@@ -155,16 +155,9 @@ public class TimeWindowScheduledEvent : BaseScheduledEvent
         {
             var candidateDate = local.Date.AddDays(dayOffset);
 
-            // Check month filter
-            var monthFlag = (AllowedMonths)(1 << (candidateDate.Month - 1));
-            if ((_allowedMonths & monthFlag) == 0)
-            {
-                continue;
-            }
-
-            // Check day of week filter
-            var dayFlag = (AllowedDays)(1 << (int)candidateDate.DayOfWeek);
-            if ((_allowedDays & dayFlag) == 0)
+            // Day/month filters choose which openings happen. A close is the first end time
+            // after the open, wherever it lands.
+            if (_nextIsStart && !IsAllowedOpeningDate(candidateDate))
             {
                 continue;
             }
@@ -205,29 +198,26 @@ public class TimeWindowScheduledEvent : BaseScheduledEvent
 
     private bool IsInWindow(DateTime local)
     {
-        // Check day/month filters first
-        var monthFlag = (AllowedMonths)(1 << (local.Month - 1));
-        if ((_allowedMonths & monthFlag) == 0)
-        {
-            return false;
-        }
-
-        var dayFlag = (AllowedDays)(1 << (int)local.DayOfWeek);
-        if ((_allowedDays & dayFlag) == 0)
-        {
-            return false;
-        }
-
         var currentTime = TimeOnly.FromDateTime(local);
 
         // Handle windows that span midnight
         if (_windowEnd < _windowStart)
         {
-            // Window spans midnight (e.g., 22:00 to 06:00)
-            return currentTime >= _windowStart || currentTime < _windowEnd;
+            // Window spans midnight (e.g., 22:00 to 06:00). The early-morning part belongs to
+            // the window that opened the evening before, so that day is the one filtered.
+            if (currentTime >= _windowStart)
+            {
+                return IsAllowedOpeningDate(local.Date);
+            }
+
+            return currentTime < _windowEnd && IsAllowedOpeningDate(local.Date.AddDays(-1));
         }
 
         // Normal window (e.g., 08:00 to 17:00)
-        return currentTime >= _windowStart && currentTime < _windowEnd;
+        return currentTime >= _windowStart && currentTime < _windowEnd && IsAllowedOpeningDate(local.Date);
     }
+
+    private bool IsAllowedOpeningDate(DateTime date) =>
+        (_allowedMonths & (AllowedMonths)(1 << (date.Month - 1))) != 0 &&
+        (_allowedDays & (AllowedDays)(1 << (int)date.DayOfWeek)) != 0;
 }
