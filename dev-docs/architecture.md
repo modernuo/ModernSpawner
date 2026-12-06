@@ -578,7 +578,8 @@ apply-from-file and the file manager's imports (with the staff member and the fi
   spawning unguarded.
 - Each failure is logged with the spawner serial, hook, line:column and message. `ScriptFailureBroadcast`
   also sends it to online mobiles at or above `modernSpawner.access.open`: one line per spawner per minute,
-  at most 20 per minute shard-wide. Failures over the cap are counted, and the count goes out as one "N more
+  at most 20 per minute shard-wide. A line is kept to about 200 characters: the spawner name (at most 40) and
+  the message are cut with "…", and line breaks in them become spaces. Failures over the cap are counted, and the count goes out as one "N more
   script failures suppressed" line with the next failure after the minute rolls over. The broadcast is off
   when `modernSpawner.audit.broadcastFailures` is false.
 - `when:` and spawn scripts allocate nothing per run, and a test proves it. Known gap: enum and decimal
@@ -590,7 +591,7 @@ A `SpawnerBehavior` abstract class with virtual callbacks (`OnAttached`, `OnDeta
 `OnStopped`, `OnSpawned`, `OnSpawnedDeath`, `OnTriggered`, `OnDeleted`), declared with
 `[SpawnerBehavior("Name", "summary")]` and found by a one-time scan at `Configure()`. A spawner has one
 optional `BehaviorName`. A behaviour exposes script functions statically with `[ScriptFunction]`, bound at
-compile time; the compile cache key and the frame slot already carry `behaviorName`, always null in PR 1.
+compile time; the compile cache key and the frame slot already carry `behaviorName`, currently always null.
 Cross-spawner actions belong here, reaching other spawners through saved references and never by display
 name.
 

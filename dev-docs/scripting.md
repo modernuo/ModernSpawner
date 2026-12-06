@@ -48,10 +48,12 @@ speech:<base64 keyword>:true:false:4:true:30:when:trigMob.Karma < 0 and not isDa
 
 Gump script fields are six lines of up to 239 characters each, 239 being the most a client sends back for
 one text entry. A script that fits is shown across the lines, and a status line under the field reads
-`(none)` for an empty field, `OK` when the stored source compiles, or `line L, col C: message` for the first
-error. Statements may also be separated by spaces or `;` within a line. When you save, the source is
+`(none)` for an empty field, `OK` when the text in the field compiles, or `line L, col C: message` for the
+first error. Statements may also be separated by spaces or `;` within a line. When you save, the source is
 compiled; if it does not compile, the save is refused, the old script is kept, and you see the first error
-with its line and column. A stored script of more than six lines, or with a line over 239 characters (one
+with its line and column. The gump comes back on the refused field's page with your text still in the field
+and the error in its status line, so you can correct it and save again; until then the old script is the
+one that runs. A stored script of more than six lines, or with a line over 239 characters (one
 that arrived by import), is shown read-only, so pressing OK never rewrites it.
 
 The Scripts gump holds two hooks per page. The entry wizard has a Scripts page with Condition, OnSpawn and
@@ -203,10 +205,9 @@ For `target` and `trigMob` the type is only known at run time, so a missing prop
   | Root | Read and write | Read only |
   |---|---|---|
   | `spawner` | `Notes`, `Running`, `HoldSequence` | `CurrentSubgroup`, `Count`, `HomeRange`, `Name` |
+  | `entry` | – | `Subgroup`, `SpawnedName`, `SpawnedMaxCount`, `MinDelay`, `MaxDelay` |
 
   `Count` is the spawner's maximum count, not how many are spawned now; scripts cannot see the live count.
-
-  | `entry` | – | `Subgroup`, `SpawnedName`, `SpawnedMaxCount`, `MinDelay`, `MaxDelay` |
 
 - **Never writable**, at any level: `AccessLevel`, `Account`, `Serial`, `Deleted`, `Player`, in any segment
   of the path. `Account` is also unreadable. The others can be read, so `when:trigMob.Player` and
@@ -334,7 +335,8 @@ Each failure is logged with the spawner's serial, the hook, line:column and the 
 same line of the same script is logged at most once a minute.
 
 Failures are also **broadcast** to the staff who can fix them: every online mobile at or above
-`modernSpawner.access.open` gets one line naming the spawner, its location, the hook and the message. A
+`modernSpawner.access.open` gets one line naming the spawner, its location, the hook and the message,
+kept to about 200 characters (a long spawner name or message is shortened and ends in "…"). A
 spawner sends at most one line a minute, and at most 20 lines go out per minute across the shard. Failures
 over that limit are counted, and the count is sent as one "N more script failures suppressed" line with the
 next failure that arrives after the minute has passed. Set `modernSpawner.audit.broadcastFailures` to false
@@ -387,7 +389,7 @@ The XmlSpawner importer translates what it can into this language and reports wh
 | XmlSpawner | ModernSpawner |
 |---|---|
 | `PlayerPropertyName` test such as `Karma<0` | `when:trigMob.Karma < 0` on the trigger |
-| `#CONDITION,expr/` on an entry | entry condition (§1) |
+| `#CONDITION,expr/` on an entry | entry condition (§1); translating it is **planned**, not built yet |
 | `/Prop/Value` on a spawn line | entry `Properties` in `Name Value` form |
 | `/Prop/RND,a,b` | entry OnSpawn `target.Prop = random(a, b)` |
 | `SETONTHIS/prop/value` | `spawner.Prop = value` (within the visible list, §5.2) |
