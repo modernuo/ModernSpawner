@@ -6,8 +6,9 @@ namespace Server.Engines.ModernSpawner.Tests.Migration;
 
 /// <summary>
 /// <see cref="XmlCarriedExpression" /> translates XmlSpawner's carried-item trigger test into <c>carries()</c>
-/// calls on the triggering mobile. Pure string translation; the compile check lives in the fixture-backed class.
+/// calls on the triggering mobile. The item type is resolved at import, so the class runs on the shared test server.
 /// </summary>
+[Collection("Sequential ModernSpawner Tests")]
 public class XmlCarriedExpressionTests
 {
     [Theory]
@@ -53,6 +54,9 @@ public class XmlCarriedExpressionTests
     [InlineData("", "empty carried test")]
     [InlineData("A&", "empty item name not translated")]
     [InlineData(",Key", "empty item name not translated")]
+    [InlineData("Token,NoSuchItemType", "unknown item type NoSuchItemType")]
+    [InlineData("*,Orc", "unknown item type Orc")]
+    [InlineData("A&B,NoSuchItemType", "unknown item type NoSuchItemType")]
     public void TryTranslate_Unsupported_ReturnsFalseWithReason(string xml, string reason)
     {
         Assert.False(XmlCarriedExpression.TryTranslate(xml, false, out var expression, out var actual));

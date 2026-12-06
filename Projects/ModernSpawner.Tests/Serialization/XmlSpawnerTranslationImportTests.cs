@@ -116,6 +116,10 @@ public sealed class XmlSpawnerTranslationImportTests : IDisposable
         Assert.Equal(0, result.Stopped);
         Assert.Empty(result.Notes);
 
+        // MaxCount is the spawner's Count; the entry's MX=2 still caps the entry, so the respawn fills two.
+        Assert.Equal(5, spawner.Count);
+        Assert.Equal(2, spawner.Spawned.Count);
+
         var entry = Assert.Single(spawner.ModernEntries);
         Assert.Equal("Orc", entry.SpawnedName);
         Assert.Equal(2, entry.SpawnedMaxCount);
@@ -213,16 +217,69 @@ public sealed class XmlSpawnerTranslationImportTests : IDisposable
     }
 
     [Fact]
+    public void IsRunningFalse_ImportsStopped_NotRespawned()
+    {
+        var (spawner, result) = ImportCase("disabled");
+
+        Assert.False(spawner.Running);
+        Assert.Equal(3, spawner.Count);
+        Assert.Empty(spawner.Spawned);
+
+        // Disabled in the file is not untranslated content: no Notes, no report line, not counted as stopped.
+        Assert.Equal(0, result.Stopped);
+        Assert.Empty(result.Notes);
+        Assert.True(string.IsNullOrEmpty(spawner.Notes));
+    }
+
+    [Fact]
+    public void UnknownCarriedType_ImportsStopped_TriggerWithoutWhen()
+    {
+        var (spawner, result) = ImportCase("unknownCarried");
+
+        Assert.False(spawner.Running);
+        Assert.Equal(1, result.Stopped);
+        Assert.Empty(spawner.Spawned);
+
+        const string original = "ItemTriggerName=Token,NoSuchItemType";
+        const string reason = "unknown item type NoSuchItemType";
+        Assert.Equal($"XmlSpawner not imported: {original} ({reason})", spawner.Notes);
+        Assert.Equal($"{spawner.Name}: not imported: {original} ({reason}); imported stopped", Assert.Single(result.Notes));
+
+        var proximity = Assert.Single(spawner.TriggerDefinitions);
+        Assert.Equal("proximity:5:true:false:5:0", proximity.Text);
+    }
+
+    [Fact]
+    public void WhenThatDoesNotCompile_ImportsStopped_TriggerWithoutWhen()
+    {
+        var (spawner, result) = ImportCase("whenNoCompile");
+
+        Assert.False(spawner.Running);
+        Assert.Equal(1, result.Stopped);
+        Assert.Empty(spawner.Spawned);
+
+        // Both tests translated, but their joined when: does not compile, so they are one piece together.
+        const string original = "PlayerPropertyName=TRIGMOB.Karma)<0; ItemTriggerName=Quest Token";
+        var line = Assert.Single(result.Notes);
+        Assert.StartsWith($"{spawner.Name}: not imported: {original} (does not compile: ", line);
+        Assert.EndsWith("); imported stopped", line);
+        Assert.StartsWith($"XmlSpawner not imported: {original} (does not compile: ", spawner.Notes);
+
+        var proximity = Assert.Single(spawner.TriggerDefinitions);
+        Assert.Equal("proximity:5:true:false:5:0", proximity.Text);
+    }
+
+    [Fact]
     public void AllStoredScriptsCompile()
     {
         var result = XmlSpawnerImporter.ImportFromFile(FixturePath, respawn: true);
 
-        Assert.Equal(6, result.Imported);
+        Assert.Equal(9, result.Imported);
         Assert.Equal(0, result.Failed);
-        Assert.Equal(2, result.Stopped);
+        Assert.Equal(4, result.Stopped);
 
         var spawners = FindAllImported();
-        Assert.Equal(6, spawners.Count);
+        Assert.Equal(9, spawners.Count);
 
         foreach (var spawner in spawners)
         {

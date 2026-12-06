@@ -76,12 +76,13 @@ public static class XmlSpawnerImporter
                     var spawner = ImportXmlSpawnerPoint(point, pointNotes, out var untranslated);
                     if (spawner != null)
                     {
-                        // A spawner stopped for untranslated content stays empty until an operator reviews it.
+                        // A spawner stopped for untranslated content stays empty until an operator reviews it, and
+                        // one the file marked IsRunning=False stays empty because the operator had disabled it.
                         if (untranslated)
                         {
                             stopped++;
                         }
-                        else if (respawn)
+                        else if (respawn && spawner.Running)
                         {
                             spawner.Respawn();
                         }
@@ -249,6 +250,7 @@ public static class XmlSpawnerImporter
         var spawner = new ModernSpawner
         {
             Name = name,
+            Count = maxCount,
             MinDelay = minDelay,
             MaxDelay = maxDelay,
             Team = team,
@@ -745,35 +747,54 @@ public static class XmlSpawnerImporter
     /// <summary>
     /// Joins the translated <c>PlayerPropertyName</c>, <c>ItemTriggerName</c> and <c>NoItemTriggerName</c> tests
     /// with <c>and</c>. A test that does not translate is left out of the expression and added to
-    /// <paramref name="pieces" /> (ruling Q2); the trigger is still migrated without it.
+    /// <paramref name="pieces" /> (ruling Q2); the trigger is still migrated without it. The joined expression is
+    /// compiled as <see cref="ScriptKind.TriggerWhen" />: when it does not compile, the tests that made it up become
+    /// one untranslated piece and the trigger is migrated with no <c>when:</c>.
     /// </summary>
-    /// <returns>The <c>when:</c> expression, or null when no test translated.</returns>
+    /// <returns>The <c>when:</c> expression, or null when no test translated or the expression does not compile.</returns>
     private static string BuildWhen(
         string playerPropertyName, string itemTriggerName, string noItemTriggerName, List<XmlUntranslated> pieces
     )
     {
         var terms = new List<string>();
+        var originals = new List<string>();
 
         if (!string.IsNullOrEmpty(playerPropertyName))
         {
+            var original = $"PlayerPropertyName={playerPropertyName}";
             if (XmlSpawnerPropertyExpression.TryTranslate(playerPropertyName, out var expression, out var reason))
             {
                 terms.Add(expression);
+                originals.Add(original);
             }
             else
             {
-                pieces.Add(new XmlUntranslated($"PlayerPropertyName={playerPropertyName}", reason));
+                pieces.Add(new XmlUntranslated(original, reason));
             }
         }
 
-        AddCarriedTerm("ItemTriggerName", itemTriggerName, false, terms, pieces);
-        AddCarriedTerm("NoItemTriggerName", noItemTriggerName, true, terms, pieces);
+        AddCarriedTerm("ItemTriggerName", itemTriggerName, false, terms, originals, pieces);
+        AddCarriedTerm("NoItemTriggerName", noItemTriggerName, true, terms, originals, pieces);
 
-        return terms.Count > 0 ? string.Join(" and ", terms) : null;
+        if (terms.Count == 0)
+        {
+            return null;
+        }
+
+        var when = string.Join(" and ", terms);
+        var compiled = ScriptCompiler.Compile(when, ScriptKind.TriggerWhen);
+        if (compiled.IsValid)
+        {
+            return when;
+        }
+
+        pieces.Add(new XmlUntranslated(string.Join("; ", originals), $"does not compile: {compiled.Errors[0].Message}"));
+        return null;
     }
 
     private static void AddCarriedTerm(
-        string column, string test, bool notCarried, List<string> terms, List<XmlUntranslated> pieces
+        string column, string test, bool notCarried, List<string> terms, List<string> originals,
+        List<XmlUntranslated> pieces
     )
     {
         if (string.IsNullOrEmpty(test))
@@ -784,6 +805,7 @@ public static class XmlSpawnerImporter
         if (XmlCarriedExpression.TryTranslate(test, notCarried, out var expression, out var reason))
         {
             terms.Add(expression);
+            originals.Add($"{column}={test}");
         }
         else
         {

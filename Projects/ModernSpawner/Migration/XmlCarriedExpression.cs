@@ -6,7 +6,9 @@ namespace Server.Engines.ModernSpawner.Migration;
 /// <summary>
 /// Translates an XmlSpawner carried-item trigger test (<c>name[,type][,EQUIPPED][,objectives]</c> terms joined
 /// with <c>&amp;</c>/<c>|</c>) into <c>carries(trigMob, "type", "name")</c> calls for a trigger's <c>when:</c>.
-/// Names match exactly, as XmlSpawner's own name check does; a name of <c>*</c> matches any name.
+/// Names match exactly, as XmlSpawner's own name check does; a name of <c>*</c> matches any name. The type must
+/// resolve to an <see cref="Item" /> type at import: <c>carries()</c> is always false for a type it cannot find, so an
+/// unknown type would import a trigger that never fires.
 /// </summary>
 public static class XmlCarriedExpression
 {
@@ -92,6 +94,13 @@ public static class XmlCarriedExpression
             {
                 type = part;
             }
+        }
+
+        var itemType = AssemblyHandler.FindTypeByName(type);
+        if (itemType == null || !typeof(Item).IsAssignableFrom(itemType))
+        {
+            reason = $"unknown item type {type}";
+            return false;
         }
 
         reason = null;

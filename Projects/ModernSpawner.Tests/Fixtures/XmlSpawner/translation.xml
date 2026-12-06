@@ -123,4 +123,69 @@
     <IsRunning>True</IsRunning>
     <Objects2>Orc/Name/Orc {RND,1,9}:MX=1</Objects2>
   </Points>
+  <Points>
+    <Name>XmlTranslation disabled</Name>
+    <Map>Felucca</Map>
+    <X>1524</X>
+    <Y>1500</Y>
+    <Width>0</Width>
+    <Height>0</Height>
+    <CentreX>1524</CentreX>
+    <CentreY>1500</CentreY>
+    <CentreZ>0</CentreZ>
+    <Range>2</Range>
+    <MaxCount>3</MaxCount>
+    <MinDelay>5</MinDelay>
+    <MaxDelay>10</MaxDelay>
+    <DelayInSec>False</DelayInSec>
+    <Team>0</Team>
+    <IsGroup>False</IsGroup>
+    <IsRunning>False</IsRunning>
+    <Objects2>Orc:MX=3</Objects2>
+  </Points>
+  <Points>
+    <Name>XmlTranslation unknownCarried</Name>
+    <Map>Felucca</Map>
+    <X>1528</X>
+    <Y>1500</Y>
+    <Width>0</Width>
+    <Height>0</Height>
+    <CentreX>1528</CentreX>
+    <CentreY>1500</CentreY>
+    <CentreZ>0</CentreZ>
+    <Range>2</Range>
+    <MaxCount>5</MaxCount>
+    <MinDelay>5</MinDelay>
+    <MaxDelay>10</MaxDelay>
+    <DelayInSec>False</DelayInSec>
+    <Team>0</Team>
+    <IsGroup>False</IsGroup>
+    <IsRunning>True</IsRunning>
+    <ProximityRange>5</ProximityRange>
+    <ItemTriggerName>Token,NoSuchItemType</ItemTriggerName>
+    <Objects2>Orc:MX=1</Objects2>
+  </Points>
+  <Points>
+    <Name>XmlTranslation whenNoCompile</Name>
+    <Map>Felucca</Map>
+    <X>1532</X>
+    <Y>1500</Y>
+    <Width>0</Width>
+    <Height>0</Height>
+    <CentreX>1532</CentreX>
+    <CentreY>1500</CentreY>
+    <CentreZ>0</CentreZ>
+    <Range>2</Range>
+    <MaxCount>5</MaxCount>
+    <MinDelay>5</MinDelay>
+    <MaxDelay>10</MaxDelay>
+    <DelayInSec>False</DelayInSec>
+    <Team>0</Team>
+    <IsGroup>False</IsGroup>
+    <IsRunning>True</IsRunning>
+    <ProximityRange>5</ProximityRange>
+    <PlayerPropertyName>TRIGMOB.Karma)&lt;0</PlayerPropertyName>
+    <ItemTriggerName>Quest Token</ItemTriggerName>
+    <Objects2>Orc:MX=1</Objects2>
+  </Points>
 </Spawns>
