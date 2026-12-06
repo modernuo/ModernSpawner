@@ -479,6 +479,26 @@ public partial class ModernSpawner : Spawner
     public override void Spawn() => SpawnCore(true);
 
     /// <summary>
+    /// Spawns one entry from <paramref name="subgroup"/> now, by the same weighted pick a cycle uses. Manual,
+    /// like <see cref="Spawn()"/>: the gate, the queue and per-entry deadlines are ignored. It runs no
+    /// before- or after-spawn script, so a spawner's own cycle scripts may call it.
+    /// </summary>
+    /// <param name="subgroup">The subgroup to pick from; 0 or more.</param>
+    public void SpawnSubgroup(int subgroup)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(subgroup);
+
+        Defrag();
+
+        if (_spawnEntries is not { Count: > 0 } || IsFull)
+        {
+            return;
+        }
+
+        SpawnWeightedOne(subgroup, true, Core.Now);
+    }
+
+    /// <summary>
     /// The cycle body: before-spawn script, defrag, entry selection per cycle mode, one attempt (or
     /// one per entry in <see cref="SpawnCycleMode.AllEntries"/>), after-spawn script.
     /// </summary>

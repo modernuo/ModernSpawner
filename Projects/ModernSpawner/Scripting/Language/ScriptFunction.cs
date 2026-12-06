@@ -15,7 +15,8 @@ public sealed class ScriptFunction
 
     public ScriptFunction(
         string name, int minArgs, int maxArgs, bool pure, ScriptKindMask allowedKinds, ScriptValueKind resultKind,
-        Func<ScriptFrame, ExpressionNode[], ScriptValue> invoke
+        Func<ScriptFrame, ExpressionNode[], ScriptValue> invoke,
+        Func<ExpressionNode[], ScriptKind, string> validate = null
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -30,6 +31,7 @@ public sealed class ScriptFunction
         AllowedKinds = allowedKinds;
         ResultKind = resultKind;
         Invoke = invoke;
+        Validate = validate;
     }
 
     /// <summary>The name scripts call it by; case-sensitive.</summary>
@@ -55,4 +57,11 @@ public sealed class ScriptFunction
 
     /// <summary>Runs the function on a frame with the call's argument nodes.</summary>
     public Func<ScriptFrame, ExpressionNode[], ScriptValue> Invoke { get; }
+
+    /// <summary>
+    /// Optional compile-time check of a call's arguments in a hook, run by the binder once arity, purity and hook
+    /// have passed: the error message, reported at the call's line and column, or null when the call is valid.
+    /// It sees argument nodes only, so it checks what is known before a run, such as literal strings.
+    /// </summary>
+    public Func<ExpressionNode[], ScriptKind, string> Validate { get; }
 }

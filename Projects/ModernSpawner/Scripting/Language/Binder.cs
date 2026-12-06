@@ -163,7 +163,15 @@ internal static class Binder
         }
         else
         {
-            call.Bind(fn);
+            var error = fn.Validate?.Invoke(call.Arguments, kind);
+            if (error != null)
+            {
+                errors.Add(Error(call, error));
+            }
+            else
+            {
+                call.Bind(fn);
+            }
         }
     }
 

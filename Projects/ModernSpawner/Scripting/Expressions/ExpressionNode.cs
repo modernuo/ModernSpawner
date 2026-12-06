@@ -134,6 +134,9 @@ public sealed class StringLiteralExpression : ExpressionNode
 
     public StringLiteralExpression(string value) => _value = value ?? string.Empty;
 
+    /// <summary>The literal's text, for compile-time checks of a call's arguments.</summary>
+    public string Value => _value;
+
     public override bool IsString => true;
 
     public override ScriptValue Evaluate(ScriptFrame frame) => ScriptValue.From(_value);
@@ -651,7 +654,16 @@ public sealed class FunctionCallExpression : ExpressionNode
     public override ScriptValue Evaluate(ScriptFrame frame)
     {
         var function = Function ?? throw Error($"function '{FunctionName}' is not bound");
-        return function.Invoke(frame, Arguments);
+        try
+        {
+            return function.Invoke(frame, Arguments);
+        }
+        catch (ScriptActionError e)
+        {
+            // A function's own failure has no position; it is reported at this call. Failures inside an
+            // argument are already ScriptRuntimeErrors at the argument's position and pass through.
+            throw Error(e.Message);
+        }
     }
 }
 
