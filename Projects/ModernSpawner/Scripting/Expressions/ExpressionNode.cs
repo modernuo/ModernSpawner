@@ -244,8 +244,12 @@ public class PropertyAccessExpression : ExpressionNode
         return root;
     }
 
+    /// <summary>The property path after the root, joined with '.'.</summary>
+    internal string PropertyPathText => _cachedPropertyPath;
+
+    /// <summary>The root object this expression names, which may be null.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private object ResolveObject(ScriptFrame frame)
+    internal object ResolveObject(ScriptFrame frame)
     {
         return _objectType switch
         {
@@ -289,36 +293,20 @@ public class PropertyAccessExpression : ExpressionNode
         return this;
     }
 
-    private static ObjectNameType ParseObjectName(string name)
-    {
-        // Use span-based comparison to avoid ToLowerInvariant allocation
-        var span = name.AsSpan();
+    /// <summary>
+    /// Whether <paramref name="name" /> is a root. Roots are case-sensitive, as names are in Lua (spec §5.1).
+    /// </summary>
+    internal static bool IsRootName(string name) => ParseObjectName(name) != ObjectNameType.Unknown;
 
-        if (span.Equals("trigmob", StringComparison.OrdinalIgnoreCase) ||
-            span.Equals("triggermob", StringComparison.OrdinalIgnoreCase) ||
-            span.Equals("trigger", StringComparison.OrdinalIgnoreCase))
+    private static ObjectNameType ParseObjectName(string name) =>
+        name switch
         {
-            return ObjectNameType.TriggeringMobile;
-        }
-
-        if (span.Equals("target", StringComparison.OrdinalIgnoreCase) ||
-            span.Equals("spawned", StringComparison.OrdinalIgnoreCase))
-        {
-            return ObjectNameType.Target;
-        }
-
-        if (span.Equals("spawner", StringComparison.OrdinalIgnoreCase))
-        {
-            return ObjectNameType.Spawner;
-        }
-
-        if (span.Equals("entry", StringComparison.OrdinalIgnoreCase))
-        {
-            return ObjectNameType.Entry;
-        }
-
-        return ObjectNameType.Unknown;
-    }
+            "trigMob" => ObjectNameType.TriggeringMobile,
+            "target"  => ObjectNameType.Target,
+            "spawner" => ObjectNameType.Spawner,
+            "entry"   => ObjectNameType.Entry,
+            _         => ObjectNameType.Unknown
+        };
 
     private enum ObjectNameType : byte
     {
@@ -328,6 +316,24 @@ public class PropertyAccessExpression : ExpressionNode
         Spawner,
         Entry
     }
+}
+
+/// <summary>
+/// A read of a declared local, from its slot in <see cref="ScriptFrame.Locals" />.
+/// </summary>
+public sealed class LocalExpression : ExpressionNode
+{
+    public int Slot { get; }
+
+    public string Name { get; }
+
+    public LocalExpression(int slot, string name)
+    {
+        Slot = slot;
+        Name = name;
+    }
+
+    public override ScriptValue Evaluate(ScriptFrame frame) => frame.Locals[Slot];
 }
 
 /// <summary>
@@ -544,10 +550,10 @@ public class BinaryExpression : ExpressionNode
         return ScriptValue.RawEquals(left, right);
     }
 
-    private static double DivideNumbers(double left, double right)
-    {
-        return right == 0 ? 0.0 : left / right;
-    }
+    /// <summary>
+    /// Division follows Lua: dividing by zero gives an infinity, and 0/0 gives NaN.
+    /// </summary>
+    private static double DivideNumbers(double left, double right) => left / right;
 }
 
 /// <summary>

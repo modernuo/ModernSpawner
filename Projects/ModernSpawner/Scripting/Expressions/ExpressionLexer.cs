@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Server.Engines.ModernSpawner.Scripting.Language;
 
 namespace Server.Engines.ModernSpawner.Scripting.Expressions;
 
@@ -18,6 +19,9 @@ public class ExpressionLexer
     private int _startColumn = 1;
 
     public List<string> Errors { get; } = [];
+
+    /// <summary>The lexing errors with their source positions and without the legacy position prefix.</summary>
+    internal List<ScriptError> ScriptErrors { get; } = [];
 
     public ExpressionLexer(string source)
     {
@@ -361,6 +365,7 @@ public class ExpressionLexer
     private Token ErrorToken(string message)
     {
         Errors.Add($"[Position {_start}] {message}");
+        ScriptErrors.Add(new ScriptError(message, _startLine, _startColumn));
         return new Token(TokenType.Error, _source[_start.._position], null, _start, _startLine, _startColumn);
     }
 }

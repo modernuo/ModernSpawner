@@ -238,4 +238,23 @@ public class LuaSemanticsTests
         Assert.Null(parser.Parse());
         Assert.Contains(parser.Errors, e => e.Contains("use 'a and b or c'"));
     }
+
+    [Theory]
+    [InlineData("1 / 0", double.PositiveInfinity)]
+    [InlineData("-1 / 0", double.NegativeInfinity)]
+    [InlineData("0 / 0", double.NaN)]
+    public void Division_ByZero_FollowsLua(string source, double expected)
+    {
+        Assert.Equal(expected, Parse(source).EvaluateNumber(new ScriptFrame()));
+        Assert.Equal(expected, Evaluate(source).Number);
+    }
+
+    [Theory]
+    [InlineData("\"\" .. 1 / 0", "inf")]
+    [InlineData("\"\" .. -1 / 0", "-inf")]
+    [InlineData("\"\" .. 0 / 0", "nan")]
+    public void Concat_FormatsInfinityAndNaN_AsLua(string source, string expected)
+    {
+        Assert.Equal(expected, Evaluate(source).Object);
+    }
 }

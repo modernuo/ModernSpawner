@@ -21,6 +21,9 @@ public sealed class ScriptFrame
 
     public ScriptKind Kind { get; private set; }
 
+    /// <summary>The script this frame runs, or null when it evaluates a bare expression.</summary>
+    public CompiledScript Script { get; private set; }
+
     /// <summary>Local slots, preallocated at <see cref="MaxLocals" />; the first <see cref="LocalCount" /> are live.</summary>
     public ScriptValue[] Locals { get; } = new ScriptValue[MaxLocals];
 
@@ -32,6 +35,13 @@ public sealed class ScriptFrame
 
     internal ScriptFrame()
     {
+    }
+
+    /// <summary>Binds the frame to a run of <paramref name="script" />. Locals the script uses start as nil.</summary>
+    internal void Initialize(CompiledScript script, ModernSpawner spawner, ModernSpawnerEntry entry, IEntity target, Mobile trigMob)
+    {
+        Initialize(script.Kind, spawner, entry, target, trigMob, script.LocalCount);
+        Script = script;
     }
 
     /// <summary>Binds the frame to a run. Locals the script uses start as nil.</summary>
@@ -46,6 +56,7 @@ public sealed class ScriptFrame
         }
 
         Kind = kind;
+        Script = null;
         Spawner = spawner;
         Entry = entry;
         Target = target;
@@ -58,6 +69,7 @@ public sealed class ScriptFrame
     /// <summary>Releases every reference the run held, so a pooled frame keeps nothing alive.</summary>
     internal void Reset()
     {
+        Script = null;
         Spawner = null;
         Entry = null;
         Target = null;

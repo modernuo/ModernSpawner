@@ -1637,7 +1637,7 @@ public class TriggerStateMachineTests
     [Fact]
     public void When_FailingConditionRejectsTheEventAndLeavesTheCooldown()
     {
-        var spawner = Place(4, "proximity:8:true:false:5:0:when:trigmob.Fame > 100");
+        var spawner = Place(4, "proximity:8:true:false:5:0:when:trigMob.Fame > 100");
         var player = PlacePlayer();
         try
         {
@@ -1672,7 +1672,7 @@ public class TriggerStateMachineTests
         // dispatch has to go on and give the second one its turn.
         var spawner = Place(
             4,
-            "proximity:8:true:false:0:0:when:trigmob.Fame > 100",
+            "proximity:8:true:false:0:0:when:trigMob.Fame > 100",
             Proximity
         );
 

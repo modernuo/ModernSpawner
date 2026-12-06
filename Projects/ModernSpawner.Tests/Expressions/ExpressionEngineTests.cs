@@ -74,7 +74,7 @@ public class ExpressionEngineTests
     [InlineData("10 - 5", 5.0)]
     [InlineData("10 * 5", 50.0)]
     [InlineData("10 / 5", 2.0)]
-    [InlineData("10 / 0", 0.0)] // Division by zero returns 0
+    [InlineData("10 / 0", double.PositiveInfinity)] // Lua: x/0 is inf
     public void Evaluate_Arithmetic_ReturnsCorrectValue(string expression, double expected)
     {
         var context = CreateEmptyContext();
