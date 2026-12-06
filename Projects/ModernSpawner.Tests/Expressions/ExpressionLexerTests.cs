@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
 using Xunit;
 
@@ -39,8 +40,6 @@ public class ExpressionLexerTests
     [Theory]
     [InlineData("true", TokenType.True, true)]
     [InlineData("false", TokenType.False, false)]
-    [InlineData("TRUE", TokenType.True, true)]
-    [InlineData("False", TokenType.False, false)]
     public void Tokenize_Booleans_ReturnsCorrectTokens(string input, TokenType expectedType, bool expectedValue)
     {
         var lexer = new ExpressionLexer(input);
@@ -59,8 +58,11 @@ public class ExpressionLexerTests
     [InlineData("if", TokenType.If)]
     [InlineData("then", TokenType.Then)]
     [InlineData("else", TokenType.Else)]
-    [InlineData("AND", TokenType.And)]
-    [InlineData("OR", TokenType.Or)]
+    [InlineData("elseif", TokenType.Elseif)]
+    [InlineData("end", TokenType.End)]
+    [InlineData("local", TokenType.Local)]
+    [InlineData("return", TokenType.Return)]
+    [InlineData("nil", TokenType.Nil)]
     public void Tokenize_Keywords_ReturnsCorrectTokens(string input, TokenType expectedType)
     {
         var lexer = new ExpressionLexer(input);
@@ -98,6 +100,9 @@ public class ExpressionLexerTests
     [InlineData(">=", TokenType.GreaterEqual)]
     [InlineData("==", TokenType.Equal)]
     [InlineData("!=", TokenType.NotEqual)]
+    [InlineData("~=", TokenType.NotEqual)]
+    [InlineData("=", TokenType.Assign)]
+    [InlineData("..", TokenType.Concat)]
     public void Tokenize_Operators_ReturnsCorrectTokens(string input, TokenType expectedType)
     {
         var lexer = new ExpressionLexer(input);
@@ -113,6 +118,7 @@ public class ExpressionLexerTests
     [InlineData(")", TokenType.RightParen)]
     [InlineData(",", TokenType.Comma)]
     [InlineData(".", TokenType.Dot)]
+    [InlineData(";", TokenType.Semicolon)]
     public void Tokenize_Delimiters_ReturnsCorrectTokens(string input, TokenType expectedType)
     {
         var lexer = new ExpressionLexer(input);
@@ -203,4 +209,67 @@ public class ExpressionLexerTests
         Assert.NotEmpty(lexer.Errors);
         Assert.Contains("Unterminated string", lexer.Errors[0]);
     }
+
+    private static List<Token> Lex(string input)
+    {
+        var lexer = new ExpressionLexer(input);
+        var tokens = lexer.Tokenize();
+        Assert.Empty(lexer.Errors);
+        return tokens;
+    }
+
+    private static void AssertTypes(List<Token> tokens, params TokenType[] expected)
+    {
+        Assert.Equal(expected.Length, tokens.Count);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], tokens[i].Type);
+        }
+    }
+
+    [Theory]
+    [InlineData("a ~= b")]
+    [InlineData("a != b")]
+    public void Lexes_LuaNotEqual_BothSpellings(string input) =>
+        AssertTypes(Lex(input), TokenType.Identifier, TokenType.NotEqual, TokenType.Identifier, TokenType.EndOfInput);
+
+    [Fact]
+    public void Lexes_KeywordsCaseSensitive()
+    {
+        AssertTypes(Lex("nil"), TokenType.Nil, TokenType.EndOfInput);
+        AssertTypes(Lex("Nil"), TokenType.Identifier, TokenType.EndOfInput);
+        AssertTypes(Lex("local elseif end return"), TokenType.Local, TokenType.Elseif, TokenType.End, TokenType.Return, TokenType.EndOfInput);
+        AssertTypes(Lex("AND"), TokenType.Identifier, TokenType.EndOfInput);
+    }
+
+    [Fact]
+    public void Lexes_Concat_And_Assign_And_Semicolon() =>
+        AssertTypes(
+            Lex("x = a .. b;"),
+            TokenType.Identifier, TokenType.Assign, TokenType.Identifier, TokenType.Concat,
+            TokenType.Identifier, TokenType.Semicolon, TokenType.EndOfInput
+        );
+
+    [Fact]
+    public void Skips_LineComments()
+    {
+        var tokens = Lex("a -- note\nb");
+        AssertTypes(tokens, TokenType.Identifier, TokenType.Identifier, TokenType.EndOfInput);
+        Assert.Equal("a", tokens[0].Lexeme);
+        Assert.Equal("b", tokens[1].Lexeme);
+    }
+
+    [Fact]
+    public void Tracks_LineAndColumn_CrLf()
+    {
+        var tokens = Lex("a\r\n  b");
+        Assert.Equal(1, tokens[0].Line);
+        Assert.Equal(1, tokens[0].Column);
+        Assert.Equal(2, tokens[1].Line);
+        Assert.Equal(3, tokens[1].Column);
+    }
+
+    [Fact]
+    public void Minus_Still_Lexes_WhenNotComment() =>
+        AssertTypes(Lex("a - b"), TokenType.Identifier, TokenType.Minus, TokenType.Identifier, TokenType.EndOfInput);
 }

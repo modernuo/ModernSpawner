@@ -12,6 +12,10 @@ public class ExpressionLexer
     private readonly string _source;
     private int _position;
     private int _start;
+    private int _line = 1;
+    private int _lineStart;
+    private int _startLine = 1;
+    private int _startColumn = 1;
 
     public List<string> Errors { get; } = [];
 
@@ -24,6 +28,8 @@ public class ExpressionLexer
     {
         var tokens = new List<Token>();
         _position = 0;
+        _line = 1;
+        _lineStart = 0;
 
         while (!IsAtEnd())
         {
@@ -42,7 +48,7 @@ public class ExpressionLexer
             }
         }
 
-        tokens.Add(new Token(TokenType.EndOfInput, string.Empty, null, _position));
+        tokens.Add(new Token(TokenType.EndOfInput, string.Empty, null, _position, _line, _position - _lineStart + 1));
         return tokens;
     }
 
@@ -52,10 +58,12 @@ public class ExpressionLexer
 
         if (IsAtEnd())
         {
-            return new Token(TokenType.EndOfInput, string.Empty, null, _position);
+            return new Token(TokenType.EndOfInput, string.Empty, null, _position, _line, _position - _lineStart + 1);
         }
 
         _start = _position;
+        _startLine = _line;
+        _startColumn = _position - _lineStart + 1;
         var c = Advance();
 
         // Single-character tokens
@@ -75,7 +83,11 @@ public class ExpressionLexer
                 }
             case '.':
                 {
-                    return MakeToken(TokenType.Dot);
+                    return Match('.') ? MakeToken(TokenType.Concat) : MakeToken(TokenType.Dot);
+                }
+            case ';':
+                {
+                    return MakeToken(TokenType.Semicolon);
                 }
             case '+':
                 {
@@ -116,7 +128,7 @@ public class ExpressionLexer
             {
                 return MakeToken(TokenType.Equal);
             }
-            return ErrorToken("Expected '==' for equality comparison");
+            return MakeToken(TokenType.Assign);
         }
 
         if (c == '!')
@@ -126,6 +138,15 @@ public class ExpressionLexer
                 return MakeToken(TokenType.NotEqual);
             }
             return ErrorToken("Expected '!=' for inequality comparison");
+        }
+
+        if (c == '~')
+        {
+            if (Match('='))
+            {
+                return MakeToken(TokenType.NotEqual);
+            }
+            return ErrorToken("Expected '~=' for inequality comparison");
         }
 
         // String literals
@@ -182,7 +203,7 @@ public class ExpressionLexer
                      .Replace("\\'", "'", StringComparison.Ordinal)
                      .Replace("\\\\", "\\", StringComparison.Ordinal);
 
-        return new Token(TokenType.String, _source[_start.._position], value, _start);
+        return new Token(TokenType.String, _source[_start.._position], value, _start, _startLine, _startColumn);
     }
 
     private Token ScanNumber()
@@ -205,7 +226,7 @@ public class ExpressionLexer
         var lexeme = _source[_start.._position];
         if (double.TryParse(lexeme, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            return new Token(TokenType.Number, lexeme, value, _start);
+            return new Token(TokenType.Number, lexeme, value, _start, _startLine, _startColumn);
         }
 
         return ErrorToken($"Invalid number: {lexeme}");
@@ -229,7 +250,7 @@ public class ExpressionLexer
 
         if (int.TryParse(hexPart, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value))
         {
-            return new Token(TokenType.Number, lexeme, (double)value, _start);
+            return new Token(TokenType.Number, lexeme, (double)value, _start, _startLine, _startColumn);
         }
 
         return ErrorToken($"Invalid hex number: {lexeme}");
@@ -255,12 +276,12 @@ public class ExpressionLexer
             value = false;
         }
 
-        return new Token(type, lexeme, value, _start);
+        return new Token(type, lexeme, value, _start, _startLine, _startColumn);
     }
 
     private static TokenType GetKeywordType(string lexeme)
     {
-        return lexeme.ToLowerInvariant() switch
+        return lexeme switch
         {
             "and" => TokenType.And,
             "or" => TokenType.Or,
@@ -268,6 +289,11 @@ public class ExpressionLexer
             "if" => TokenType.If,
             "then" => TokenType.Then,
             "else" => TokenType.Else,
+            "elseif" => TokenType.Elseif,
+            "end" => TokenType.End,
+            "local" => TokenType.Local,
+            "return" => TokenType.Return,
+            "nil" => TokenType.Nil,
             "true" => TokenType.True,
             "false" => TokenType.False,
             _ => TokenType.Identifier
@@ -276,13 +302,38 @@ public class ExpressionLexer
 
     private void SkipWhitespace()
     {
-        while (!IsAtEnd() && char.IsWhiteSpace(Peek()))
+        while (!IsAtEnd())
         {
-            Advance();
+            var c = Peek();
+            if (char.IsWhiteSpace(c))
+            {
+                Advance();
+            }
+            else if (c == '-' && PeekNext() == '-')
+            {
+                while (!IsAtEnd() && Peek() != '\n')
+                {
+                    Advance();
+                }
+            }
+            else
+            {
+                break;
+            }
         }
     }
 
-    private char Advance() => _source[_position++];
+    private char Advance()
+    {
+        var c = _source[_position++];
+        if (c == '\n')
+        {
+            _line++;
+            _lineStart = _position;
+        }
+
+        return c;
+    }
     private char Peek() => IsAtEnd() ? '\0' : _source[_position];
     private char PeekNext() => _position + 1 >= _source.Length ? '\0' : _source[_position + 1];
     private bool IsAtEnd() => _position >= _source.Length;
@@ -293,7 +344,7 @@ public class ExpressionLexer
         {
             return false;
         }
-        _position++;
+        Advance();
         return true;
     }
 
@@ -304,12 +355,12 @@ public class ExpressionLexer
 
     private Token MakeToken(TokenType type)
     {
-        return new Token(type, _source[_start.._position], null, _start);
+        return new Token(type, _source[_start.._position], null, _start, _startLine, _startColumn);
     }
 
     private Token ErrorToken(string message)
     {
         Errors.Add($"[Position {_start}] {message}");
-        return new Token(TokenType.Error, _source[_start.._position], null, _start);
+        return new Token(TokenType.Error, _source[_start.._position], null, _start, _startLine, _startColumn);
     }
 }

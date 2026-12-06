@@ -21,7 +21,9 @@ public enum TokenType
     Greater,        // >
     GreaterEqual,   // >=
     Equal,          // ==
-    NotEqual,       // !=
+    NotEqual,       // ~= or !=
+    Assign,         // =
+    Concat,         // ..
 
     // Keywords (word-based boolean operators)
     And,
@@ -32,12 +34,18 @@ public enum TokenType
     Else,
     True,
     False,
+    Nil,
+    Local,
+    Elseif,
+    End,
+    Return,
 
     // Delimiters
     LeftParen,      // (
     RightParen,     // )
     Comma,          // ,
     Dot,            // .
+    Semicolon,      // ;
 
     // End of input
     EndOfInput,
@@ -55,13 +63,17 @@ public readonly struct Token
     public string Lexeme { get; }
     public object Value { get; }
     public int Position { get; }
+    public int Line { get; }
+    public int Column { get; }
 
-    public Token(TokenType type, string lexeme, object value, int position)
+    public Token(TokenType type, string lexeme, object value, int position, int line, int column)
     {
         Type = type;
         Lexeme = lexeme;
         Value = value;
         Position = position;
+        Line = line;
+        Column = column;
     }
 
     public override string ToString() => $"{Type}({Lexeme})";
