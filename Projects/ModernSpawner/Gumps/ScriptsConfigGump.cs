@@ -71,7 +71,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnActivate, _spawner.GetScriptSource(SpawnerScriptHook.Activate) ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnActivate, _spawner.GetScriptSource(SpawnerScriptHook.Activate));
         y += 50;
 
         // --- OnDeactivate Script ---
@@ -82,7 +82,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnDeactivate, _spawner.GetScriptSource(SpawnerScriptHook.Deactivate) ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnDeactivate, _spawner.GetScriptSource(SpawnerScriptHook.Deactivate));
         y += 50;
 
         // --- OnBeforeSpawn Script ---
@@ -93,7 +93,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnBeforeSpawn, _spawner.GetScriptSource(SpawnerScriptHook.BeforeSpawn) ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnBeforeSpawn, _spawner.GetScriptSource(SpawnerScriptHook.BeforeSpawn));
         y += 50;
 
         // --- OnAfterSpawn Script ---
@@ -104,7 +104,7 @@ public class ScriptsConfigGump : DynamicGump
         y += 22;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnAfterSpawn, _spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn) ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 36, TextId_OnAfterSpawn, _spawner.GetScriptSource(SpawnerScriptHook.AfterSpawn));
 
         // --- Footer Buttons ---
         builder.AddButton(20, Height - 35, 0xFAE, 0xFAF, ButtonId_Back);

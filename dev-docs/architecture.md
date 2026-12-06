@@ -610,7 +610,10 @@ name.
 - Gumps compute height from content and paginate unbounded lists.
 - `TriggerConfigGump` builds trigger objects; supports all types with typed fields.
 - Script fields are single-line (239 characters) in PR 1 and save through the checked setters, which refuse
-  an invalid source and show its errors. Multi-line fields with compile status, and the D7 path, are PR 2.
+  an invalid source and show its errors. A field is saved only when its text differs from what it was
+  rendered with. A stored source the field cannot hold as it is (a line break, or longer than 239
+  characters; only an import can store one) is shown read-only, as its first line and a note, and an OK
+  never rewrites it. Multi-line fields with compile status, and the D7 path, are PR 2.
 - `[ModernSpawner` command (open by target, create at location, list nearby) and a context menu entry.
 - Condition builder removed.
 

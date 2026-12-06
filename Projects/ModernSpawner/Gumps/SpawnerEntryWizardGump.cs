@@ -151,7 +151,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         y += 20;
         builder.AddImageTiled(20, y, Width - 40, 35, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 33, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 31, 0, TextId_OnSpawnScript, _entry.GetScriptSource(EntryScriptHook.Spawn) ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 31, TextId_OnSpawnScript, _entry.GetScriptSource(EntryScriptHook.Spawn));
         y += 42;
 
         // OnDespawn Script
@@ -159,7 +159,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         y += 20;
         builder.AddImageTiled(20, y, Width - 40, 35, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 33, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 31, 0, TextId_OnDespawnScript, _entry.GetScriptSource(EntryScriptHook.Death) ?? "");
+        ScriptGumpSave.AddScriptField(ref builder, 24, y + 1, Width - 48, 31, TextId_OnDespawnScript, _entry.GetScriptSource(EntryScriptHook.Death));
         y += 45;
 
         // --- Positioning Section ---

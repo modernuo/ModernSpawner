@@ -134,7 +134,7 @@ public class ModernSpawnerGump : DynamicGump
                 builder.AddLabel(5, y + 44 + offset, 0x35E, "OnSpawn");
                 builder.AddImageTiled(60, y + 44 + offset, 370, 23, 0xA40);
                 builder.AddImageTiled(61, y + 45 + offset, 368, 21, 0xBBC);
-                builder.AddTextEntry(64, y + 45 + offset, 363, 21, 0, textIndex + 5, entry.GetScriptSource(EntryScriptHook.Spawn) ?? "");
+                ScriptGumpSave.AddScriptField(ref builder, 64, y + 45 + offset, 363, 21, textIndex + 5, entry.GetScriptSource(EntryScriptHook.Spawn));
 
                 // Row 4: Positioning Rule & Spawn Group + Wizard button
                 builder.AddLabel(5, y + 66 + offset, 0x35E, "PosRule");

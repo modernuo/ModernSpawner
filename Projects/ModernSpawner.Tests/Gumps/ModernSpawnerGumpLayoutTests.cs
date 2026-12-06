@@ -234,6 +234,127 @@ public class ModernSpawnerGumpLayoutTests
         }
     }
 
+    public static TheoryData<string> UnrepresentableSources() =>
+    [
+        "spawner.Notes = \"one\"\nspawner.Notes = \"two\"",
+        "spawner.Notes = \"one\"\r\nspawner.Notes = \"two\"",
+        "spawner.Notes = \"" + new string('x', 240) + "\""
+    ];
+
+    [Theory]
+    [MemberData(nameof(UnrepresentableSources))]
+    public void ScriptsGump_UnrepresentableImportedSource_IsReadOnly_AndSurvivesOk(string imported)
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            spawner.SetScriptFromImport(SpawnerScriptHook.Activate, imported, "file/0x1");
+            lines.Clear();
+
+            var layout = GumpLayout.Compile(new ScriptsConfigGump(spawner));
+            Assert.DoesNotContain(layout.Strings, s => s.Contains("spawner.Notes = \"two\"") || s.Length > 239);
+            Assert.Contains(layout.Strings, s => s.Contains("edit via import"));
+            Assert.Empty(layout.FindProblems());
+
+            // Whatever a client sends for the field, an OK leaves the imported source alone.
+            WithRelay(
+                [(0, imported.Split('\n')[0].TrimEnd('\r')), (1, ""), (2, ""), (3, "")],
+                info => Assert.True(new ScriptsConfigGump(spawner).SaveScripts(gm, info))
+            );
+
+            Assert.Empty(lines);
+            Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Equal("file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ScriptsGump_ImportedTrailingWhitespace_UneditedField_IsNotResaved()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            var imported = $"{GoodScript}   ";
+            spawner.SetScriptFromImport(SpawnerScriptHook.Activate, imported, "file/0x1");
+            lines.Clear();
+
+            // The client sends back exactly what the field was rendered with.
+            WithRelay([(0, imported)], info => new ScriptsConfigGump(spawner).SaveScripts(gm, info));
+
+            Assert.Empty(lines);
+            Assert.Equal(imported, spawner.GetScriptSource(SpawnerScriptHook.Activate));
+            Assert.Equal("file/0x1", spawner.GetScriptEditor(SpawnerScriptHook.Activate));
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void EntryGumps_MultiLineImportedSource_SurvivesOk()
+    {
+        ModernSpawnerAccess.SetForTests();
+        ScriptCompiler.ClearCache();
+        var spawner = PlaceSpawner();
+        var gm = NewGameMaster();
+        var lines = new List<string>();
+        SpawnerAudit.TestSink = lines.Add;
+        try
+        {
+            const string imported = "target.Name = \"a\"\ntarget.Hue = 5";
+            var entry = spawner.ModernEntries[0];
+            entry.SetScriptFromImport(EntryScriptHook.Spawn, imported, "file/0x1");
+            entry.SetScriptFromImport(EntryScriptHook.Death, imported, "file/0x1");
+            lines.Clear();
+
+            var main = GumpLayout.Compile(new ModernSpawnerGump(spawner, entry));
+            var wizard = GumpLayout.Compile(new SpawnerEntryWizardGump(spawner, entry));
+            Assert.Contains(main.Strings, s => s.Contains("edit via import"));
+            Assert.Contains(wizard.Strings, s => s.Contains("edit via import"));
+            Assert.Empty(main.FindProblems());
+            Assert.Empty(wizard.FindProblems());
+
+            WithRelay(
+                [(0, "rabbit"), (1, "1"), (2, "100"), (3, ""), (4, ""), (5, "target.Name = \"a\"")],
+                info => new ModernSpawnerGump(spawner).CreateArray(info, gm)
+            );
+            WithRelay(
+                [(5, "target.Name = \"a\""), (6, "target.Name = \"a\"")],
+                info => new SpawnerEntryWizardGump(spawner, entry).SaveEntry(info, gm)
+            );
+
+            Assert.Empty(lines);
+            Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Spawn));
+            Assert.Equal(imported, entry.GetScriptSource(EntryScriptHook.Death));
+            Assert.Equal("file/0x1", entry.GetScriptEditor(EntryScriptHook.Spawn));
+        }
+        finally
+        {
+            SpawnerAudit.TestSink = null;
+            gm.Delete();
+            spawner.Delete();
+        }
+    }
+
     [Fact]
     public void EntryGump_InvalidSpawnScript_KeepsOldAndReports()
     {
