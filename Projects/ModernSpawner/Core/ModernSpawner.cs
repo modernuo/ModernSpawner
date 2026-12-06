@@ -732,9 +732,9 @@ public partial class ModernSpawner : Spawner
     /// Registration does not follow <see cref="BaseSpawner.Running"/> (A1/A2), so starting and stopping
     /// a spawner do not come through here. What does: the <see cref="TriggerActivated"/> setter, the
     /// three definition-list wrappers, a map change on an already registered spawner, a same-map move
-    /// that shifts a game-time gate's local clock, the deferred load
-    /// hook, and every construction path that hands back a spawner with definitions already set -
-    /// dupe, DTO import, both JSON importers, the XmlSpawner importer and the migrator.
+    /// that shifts a game-time gate's local clock, the deferred load hook, and every construction path
+    /// that hands back a spawner with definitions already set - dupe, DTO import, both JSON importers,
+    /// the XmlSpawner importer and the migrator.
     /// </para>
     /// </summary>
     internal void EnsureTriggersActive()

@@ -237,10 +237,10 @@ public partial class ModernSpawner
         }
 
         // A kill trigger's threshold is spawner state, so the kill dispatch hands every kill that
-        // passed the trigger's filters to this method and the evaluation happens here: a kill below
-        // the threshold still counts, it just does not buy anything.
+        // passed the trigger's filters (CountsKill) to this method and the threshold is checked here:
+        // a kill below it still counts, it just does not buy anything.
         var kill = trigger as KillTrigger;
-        if (kill != null && !kill.Evaluate(in context))
+        if (kill != null && !kill.ReachesThreshold(in context))
         {
             kill.AdvanceKillCount(false);
             return false;
