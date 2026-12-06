@@ -21,7 +21,7 @@ jobs:
         with:
           global-json-file: global.json
       - name: Install Prerequisites
-        run: sudo apt-get update -y && sudo apt-get install -y '^libicu[0-9]+$' libdeflate0 libargon2-1 tzdata
+        run: sudo apt-get update -y && sudo apt-get install -y '^libicu[0-9]+$' libisal2 libargon2-1 tzdata
       - name: Build
         run: dotnet build ModernSpawner.slnx -c Release
       - name: Test
