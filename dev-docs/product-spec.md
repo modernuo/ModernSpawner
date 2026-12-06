@@ -62,104 +62,108 @@ Players never interact with it directly; they experience its output.
 
 ## 5. Feature scope for v1
 
-Status columns reflect the audit at `8935ca4`. "Target" is the v1 commitment.
+"Status" is the state of the code on `main` (last checked 2026-12-06): update a row in the PR that changes it. "Target" is the v1 commitment.
 
 ### 5.1 Spawner and entries
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Entries with name, probability, max count, properties, parameters | Partial (dual list) | Single entry list shared with ModernUO base (**D1**) |
-| Per-entry min/max delay override | Stubbed | Implemented |
-| Per-entry subgroup, Sequential/Group cycle, hold, advance, reset, auto-reset | Implemented (logic) | Kept; auto-reset survives restart |
-| Group mode "whole group respawns together" | Partial | Implemented as documented |
-| Count/IsFull semantics | Missing on modern path | `Count` = total live spawns cap, honoured by both timer and `Spawn()` |
-| Start/Stop/Running/Reset/Respawn/Delete lifecycle | Broken | All paths correct, including trigger and script hooks |
-| Dupe | Missing | Supported |
-| Property list (tooltip) shows entries | Bypassed | Shows first N entries like stock |
-| `[SpawnAdmin` / stock gumps see entries | Bypassed | Stock gumps, updated upstream to the entry interface, list and copy modern entries without losing modern fields (consequence of **D1**) |
-| Per-entry enable/disable (XmlSpawner "lock") | Missing (also missing in stock ModernUO) | Implemented upstream on `SpawnerEntry` as `Enabled` (default true, omitted from JSON when true) so stock and modern spawners share it; disabled entries are skipped by selection and keep their live spawns |
-| Notes | Implemented | Kept |
+| Entries with name, probability, max count, properties, parameters | Done | Single entry list shared with ModernUO base (**D1**) |
+| Per-entry min/max delay override | Done | Implemented |
+| Per-entry subgroup, Sequential/Group cycle, hold, advance, reset, auto-reset | Partial: the auto-reset timestamp is not saved, so its countdown restarts after a server restart | Kept; auto-reset survives restart |
+| Group mode "whole group respawns together" | Done | Implemented as documented |
+| Count/IsFull semantics | Done | `Count` = total live spawns cap, honoured by both timer and `Spawn()` |
+| Start/Stop/Running/Reset/Respawn/Delete lifecycle | Done | All paths correct, including trigger and script hooks |
+| Dupe | Done | Supported |
+| Property list (tooltip) shows entries | Done | Shows first N entries like stock |
+| `[SpawnAdmin` / stock gumps see entries | Done: entries are the shared base list and `CloneEntry` keeps modern fields; the stock gump's copy path has no test | Stock gumps, updated upstream to the entry interface, list and copy modern entries without losing modern fields (consequence of **D1**) |
+| Per-entry enable/disable (XmlSpawner "lock") | Done: stored upstream as `Disabled` (written only when set), with `Enabled` derived from it | Implemented upstream on `SpawnerEntry` as `Enabled` (default true, omitted from JSON when true) so stock and modern spawners share it; disabled entries are skipped by selection and keep their live spawns |
+| Notes | Done | Kept |
 
 ### 5.2 Triggers
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Proximity (≤24 tiles) | Implemented | Kept |
-| Proximity beyond 24 tiles | Stubbed | Range clamped with a warning; wider ranges need a ModernUO area-subscription API (tracked in `modernuo-prerequisites.md`) |
-| Speech | Implemented | Kept; regex timeout; whether it may wake a stopped spawner is per-trigger (`wake:`) under **D2** |
-| Kill | Stubbed | Wired via a new upstream `BaseSpawner.OnSpawnedDeath` hook (the creature-death event fires after the spawner link is cleared) |
-| Skill | Stubbed | Wired to ModernUO's `SkillEvents.SkillUsed`, forwarded to players only (**D3**); outcome (any/success/failure) and min/max value-window semantics; `RequireLOS` is line of sight (`Mobile.InLOS`), not visibility; grammar owned by `SkillTrigger.Serialize()` |
-| Game-time window | Partial | Constant derived from `Clock.SecondsPerUOMinute`; recomputed on a map change or a move that shifts the local clock (`X / 16`) |
-| Wall-clock window | Partial | Day/month filters apply to the open edge only; weekly/monthly recurrence exposed |
-| Legacy `timeofday` | Implemented | Retired as a trigger class; parses only as an alias onto `game_time_window` (importer maps to it) |
-| Gate vs fire semantics | Incoherent | Implemented as a state machine (gate set + bounded pending-cycle queue); tick precedence and event/administration transition table in `architecture.md` §5 |
-| Triggers on stopped spawners | Missing | Implemented: registered whenever `TriggerActivated`, independent of `Running`; an event on a stopped spawner queues a cycle and only starts the timer when the trigger carries `wake:true` |
-| Composition (AND/OR) | Missing | Implemented as scoped for v1: implicit OR across triggers plus a per-trigger `when:` expression; migration folds XmlSpawner's conjunctive proximity+speech+property triggers into one `speech` trigger with a `when:` condition; explicit AND groups still deferred |
-| Definition grammar | Three producers disagree | Implemented: one grammar per trigger's `Serialize()`; `wake:`/`mode:`/`when:` tokens are a suffix recognised only after each grammar's positional list; gumps and importers construct trigger objects through the definition-list wrappers rather than writing strings directly |
+| Proximity (≤24 tiles) | Done | Kept |
+| Proximity beyond 24 tiles | Done | Range clamped with a warning; wider ranges need a ModernUO area-subscription API (tracked in `modernuo-prerequisites.md`) |
+| Speech | Done | Kept; regex timeout; whether it may wake a stopped spawner is per-trigger (`wake:`) under **D2** |
+| Kill | Done | Wired via a new upstream `BaseSpawner.OnSpawnedDeath` hook (the creature-death event fires after the spawner link is cleared) |
+| Skill | Done | Wired to ModernUO's `SkillEvents.SkillUsed`, forwarded to players only (**D3**); outcome (any/success/failure) and min/max value-window semantics; `RequireLOS` is line of sight (`Mobile.InLOS`), not visibility; grammar owned by `SkillTrigger.Serialize()` |
+| Game-time window | Done: re-registers on a map change and on a same-map move that changes `X / 16` | Constant derived from `Clock.SecondsPerUOMinute`; recomputed on a map change or a move that shifts the local clock (`X / 16`) |
+| Wall-clock window | Partial: day/month filters also apply to the close edge, so a window that crosses midnight into a disallowed day stays open until the next allowed day; recurrence is exposed only as day/month filters | Day/month filters apply to the open edge only; weekly/monthly recurrence exposed |
+| Legacy `timeofday` | Done | Retired as a trigger class; parses only as an alias onto `game_time_window` (importer maps to it) |
+| Gate vs fire semantics | Done | Implemented as a state machine (gate set + bounded pending-cycle queue); tick precedence and event/administration transition table in `architecture.md` §5 |
+| Triggers on stopped spawners | Done | Implemented: registered whenever `TriggerActivated`, independent of `Running`; an event on a stopped spawner queues a cycle and only starts the timer when the trigger carries `wake:true` |
+| Composition (AND/OR) | Done as scoped | Implemented as scoped for v1: implicit OR across triggers plus a per-trigger `when:` expression; migration folds XmlSpawner's conjunctive proximity+speech+property triggers into one `speech` trigger with a `when:` condition; explicit AND groups still deferred |
+| Definition grammar | Done | Implemented: one grammar per trigger's `Serialize()`; `wake:`/`mode:`/`when:` tokens are a suffix recognised only after each grammar's positional list; gumps and importers construct trigger objects through the definition-list wrappers rather than writing strings directly |
 
 ### 5.3 Scripting
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Language | Two disconnected (slash DSL runs; expression language unreachable) | One language: statements over the expression engine (**D4**) |
-| Hooks | 4 spawner + 2 entry | Same, plus entry `condition` evaluated before each spawn of that entry |
-| Actions | SET, SETVAR, CANCEL, MSG, SPAWN, DESPAWN, GOTO(teleport), ACTIVATE, DEACTIVATE, BROADCAST, SOUND, EFFECT | Same set as functions, plus `goto(subgroup)`, `give(item)`, `setOn(target, …)`; `COMMAND` deliberately excluded |
-| Conditionals | None in runtime | `if … then … [else …]` statements |
-| Values | literals, `{min,max}`, `$var`, `@path` | expression values everywhere; hex literals; random(); property paths with `.` |
-| Coercion | Throws on value types | Full matrix incl. hex, `TimeSpan`, `Point3D`, enums, serial refs; failures are errors, not exceptions |
-| Validation and errors | Silent | Compile errors returned to the caller (gump shows them); runtime errors logged and broadcast to online GMs once per spawner per minute |
-| Re-entrancy | Unbounded | Depth limit 10 (XmlSpawner parity) |
-| Persistence | Spawner scripts in registry, entry scripts inline | Registry with removal on delete; entry scripts cached by source |
+| Language | Not started: the slash DSL is still the runtime language; the expression engine is separate | One language: statements over the expression engine (**D4**) |
+| Hooks | Partial: 4 spawner + 2 entry hooks; no entry `condition` | Same, plus entry `condition` evaluated before each spawn of that entry |
+| Actions | Not started: the 12 DSL commands; no `goto(subgroup)`, `give`, `setOn` | Same set as functions, plus `goto(subgroup)`, `give(item)`, `setOn(target, …)`; `COMMAND` deliberately excluded |
+| Conditionals | Partial: a conditional expression exists; no `if` statement | `if … then … [else …]` statements |
+| Values | Partial: the expression engine has hex literals and `random()`; the DSL does not use it | expression values everywhere; hex literals; random(); property paths with `.` |
+| Coercion | Partial: int, double, bool, string and enums; no hex, `TimeSpan`, `Point3D` or serial refs; a failed conversion falls back to a default instead of an error | Full matrix incl. hex, `TimeSpan`, `Point3D`, enums, serial refs; failures are errors, not exceptions |
+| Validation and errors | Partial: compile errors are returned; runtime errors are only logged, with no GM broadcast | Compile errors returned to the caller (gump shows them); runtime errors logged and broadcast to online GMs once per spawner per minute |
+| Re-entrancy | Done: events a script raises inside a cycle are queued, not nested, and the drain stops at 10 per spawner per round | Depth limit 10 (XmlSpawner parity) |
+| Persistence | Partial: spawner scripts in the registry, entry scripts cached by source; the registry has no removal, so deleted spawners leave scripts behind | Registry with removal on delete; entry scripts cached by source |
 
 ### 5.4 Positioning
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Base behaviour | Reimplemented weaker | Delegate to `BaseSpawner.GetSpawnPosition` unless an entry rule applies |
-| Per-entry rule reachable | Dead | Entry known before positioning (**D1** makes this natural) |
-| Rule parameters | Re-parsed per spawn | Parsed once, cached on the entry, validated in gumps/importers |
-| `player_relative` | Stubbed | Receives the triggering mobile |
-| Region rule, `#ITEMID`/`#NOITEMID`, no-surface `*` | Missing | Region rule yes; item-id filters yes; `*` no |
-| Row/column fill state | Static dictionary | Stored on the spawner, reset on Reset/Delete |
-| `SpawnArea` vs `SpawnBounds` | Same field, two names | One concept: `SpawnBounds` |
-| `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner` | Misleading | Removed; base positioning covers it |
+| Base behaviour | Partial: entry rules apply first, then a reimplemented fallback rather than `BaseSpawner.GetSpawnPosition` | Delegate to `BaseSpawner.GetSpawnPosition` unless an entry rule applies |
+| Per-entry rule reachable | Done | Entry known before positioning (**D1** makes this natural) |
+| Rule parameters | Not started: rule strings are parsed on every spawn; the entry gump takes free text | Parsed once, cached on the entry, validated in gumps/importers |
+| `player_relative` | Done | Receives the triggering mobile |
+| Region rule, `#ITEMID`/`#NOITEMID`, no-surface `*` | Not started: no region rule or `#ITEMID`/`#NOITEMID` (`tiles`/`notiles` filter tile ids); `*` correctly absent | Region rule yes; item-id filters yes; `*` no |
+| Row/column fill state | Not started: still a static dictionary keyed by serial | Stored on the spawner, reset on Reset/Delete |
+| `SpawnArea` vs `SpawnBounds` | Partial: the engine uses `SpawnBounds`; the own-JSON export models still say `SpawnArea` | One concept: `SpawnBounds` |
+| `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner` | Not started: all three still exist | Removed; base positioning covers it |
 
 ### 5.5 Loot
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Template format | Implemented | Kept (JSON) |
-| Loading | Never | `Distribution/Data/ModernSpawner/Loot/*.json` loaded at Configure; `[LootTemplates reload` |
-| Application | At spawn, additive | Kept; `ClearDefaultLoot` documented as spawn-time only |
-| UI | None | Entry gump exposes template name with validation; template editing stays file-based |
+| Template format | Done | Kept (JSON) |
+| Loading | Not started: the loaders exist but nothing calls them; no `[LootTemplates` command | `Distribution/Data/ModernSpawner/Loot/*.json` loaded at Configure; `[LootTemplates reload` |
+| Application | Done: applied at spawn, additive | Kept; `ClearDefaultLoot` documented as spawn-time only |
+| UI | Not started | Entry gump exposes template name with validation; template editing stays file-based |
 
 ### 5.6 Persistence and export
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Binary world save | Implemented, untested | Tested; `Migrations/*.v0.json` generated; tool manifest in repo |
-| ModernUO DTO (`[ExportSpawners`/`[ImportSpawners`) | Drops modern entries | Canonical, lossless (**D5**) |
-| Own JSON (`modernspawner/v1/spawner.json`) | Partial | Removed |
-| YAML script format | Stubbed | Removed; scripts are strings in the DTO |
-| Entry `Properties` syntax | Mismatch (V-1) | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
-| Export/import gump | Works, traversal risk | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
+| Binary world save | Partial: schemas in `Migrations/`, tool manifest in `.config/`; no binary save/load round-trip test | Tested; `Migrations/*.v0.json` generated; tool manifest in repo |
+| ModernUO DTO (`[ExportSpawners`/`[ImportSpawners`) | Done: round-trip tests cover entries, scripts, triggers and cycle state | Canonical, lossless (**D5**) |
+| Own JSON (`modernspawner/v1/spawner.json`) | Not started: still used by the commands and the file manager | Removed |
+| YAML script format | Not started: still read and written by the file manager | Removed; scripts are strings in the DTO |
+| Entry `Properties` syntax | Partial: entries use ModernUO's `Properties`; the property builder still emits the `/`-separated syntax with `{min-max}` ranges | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
+| Export/import gump | Not started: the gump writes own-JSON/YAML, and rooted or `..` file names are not rejected | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
 
 ### 5.7 XmlSpawner migration
 
 See `xmlspawner-migration.md`. v1 target: offline conversion of `<Spawns><Points>` files into DTO JSON with
 a report; live ModernUO import of the result.
 
+Status: Partial. Two in-game importers create spawners directly in the world: `[ImportXmlAsModern` reads
+`<Spawns><Points>`, and `[ImportXmlSpawners` returns a migration report. There is no offline conversion to DTO
+JSON yet.
+
 ### 5.8 Staff UI
 
-| Feature | Audit status | v1 target |
+| Feature | Status | v1 target |
 |---|---|---|
-| Main entry gump | Works except dead buttons | Fixed; opens from double-click, `[ModernSpawner` command, and context menu |
-| Settings / Scripts / Export / Trigger / Condition gumps | Overflow | Heights computed from content; pagination where unbounded |
-| Trigger editor | Writes bad keys | Builds trigger objects; offers all trigger types |
-| Script fields | 239-char single line | Show read-only preview + compile status; edit via **D7** path |
-| Condition builder | Stub | Removed until the external editor exists |
-| Property builder | Works | Emits the canonical `Properties` syntax |
-| Access level | Developer | GameMaster for open/edit; Developer for import/export/perf (**D8**) |
+| Main entry gump | Partial: opens from double-click (Developer only); no `[ModernSpawner` command or context menu | Fixed; opens from double-click, `[ModernSpawner` command, and context menu |
+| Settings / Scripts / Export / Trigger / Condition gumps | Partial: every gump fits its frame (layout tests) and the trigger list paginates; heights are fixed constants | Heights computed from content; pagination where unbounded |
+| Trigger editor | Partial: builds trigger objects; can add only proximity and the two time windows | Builds trigger objects; offers all trigger types |
+| Script fields | Not started: editable text entries, no compile status | Show read-only preview + compile status; edit via **D7** path |
+| Condition builder | Not started: still exists and opens from the scripts and entry gumps | Removed until the external editor exists |
+| Property builder | Not started: emits the legacy syntax | Emits the canonical `Properties` syntax |
+| Access level | Partial: import/export/perf at Developer as targeted; opening is Developer, not GameMaster | GameMaster for open/edit; Developer for import/export/perf (**D8**) |
 
 ## 6. Distribution
 
