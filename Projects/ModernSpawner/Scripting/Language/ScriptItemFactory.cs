@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using Server.Commands;
 
@@ -17,6 +18,9 @@ public static class ScriptItemFactory
 {
     // Non-literal props strings can be built per run, so the prepared-props cache stops growing here.
     private const int MaxCachedProps = 1024;
+
+    // The root name props paths are shown by in errors (item.Hue).
+    private const string PropsRootName = "item";
 
     private static readonly Dictionary<Type, Creator> _creators = new();
     private static readonly Dictionary<(Type, string, AccessLevel), PreparedProps> _props = new();
@@ -52,7 +56,7 @@ public static class ScriptItemFactory
     {
         if (type == null)
         {
-            return TrySplit(props, out _, out error);
+            return TrySplit(props, out _, out _, out error);
         }
 
         error = Prepare(type, props, level).Error;
@@ -91,20 +95,13 @@ public static class ScriptItemFactory
         Item created = null;
         try
         {
-            created = creator.Constructor.Invoke(creator.Arguments) as Item;
-            if (created == null)
-            {
-                error = $"'{type.Name}' could not be created";
-                return false;
-            }
-
+            created = creator.Create();
             error = prepared.Apply(created);
         }
         catch (Exception e)
         {
             // Content constructors and setters run arbitrary code; whatever they throw fails the action.
-            var inner = e is TargetInvocationException { InnerException: { } ie } ? ie : e;
-            error = $"creating '{type.Name}' failed: {inner.Message}";
+            error = $"creating '{type.Name}' failed: {e.Message}";
         }
 
         if (error != null)
@@ -151,52 +148,54 @@ public static class ScriptItemFactory
     }
 
     /// <summary>
-    /// Splits a props string into names and values. Fails on an odd count, or on a name that is malformed or
-    /// deny-listed for writes (ruling R14).
+    /// Splits a props string into names and values, and makes each name a write path on an item. Fails on an odd
+    /// count, or on a name that is malformed or deny-listed for writes (ruling R14), as the path itself decides.
     /// </summary>
-    private static bool TrySplit(string props, out string[] parts, out string error)
+    private static bool TrySplit(string props, out string[] parts, out ScriptPropertyPath[] paths, out string error)
     {
         parts = string.IsNullOrWhiteSpace(props) ? [] : CommandSystem.Split(props);
+        paths = null;
         if (parts.Length % 2 != 0)
         {
             error = $"props '{props}' must be name/value pairs; '{parts[^1]}' has no value";
             return false;
         }
 
-        for (var i = 0; i < parts.Length; i += 2)
+        paths = new ScriptPropertyPath[parts.Length / 2];
+        for (var i = 0; i < paths.Length; i++)
         {
-            foreach (var segment in parts[i].Split('.'))
+            var path = ScriptPropertyPath.Create(PropsRootName, parts[i * 2].Split('.'), PropertyAccess.Write, 0, 0);
+            if (path.CompileError != null)
             {
-                if (segment.Length == 0)
-                {
-                    error = $"malformed property name '{parts[i]}' in props";
-                    return false;
-                }
-
-                if (ScriptPropertyPath.IsDenied(segment, PropertyAccess.Write))
-                {
-                    error = $"access denied: props may not set '{segment}'";
-                    return false;
-                }
+                error = $"props: {path.CompileError}";
+                return false;
             }
+
+            paths[i] = path;
         }
 
         error = null;
         return true;
     }
 
-    /// <summary>The constructor that takes no arguments, and the level its [Constructible] asks for.</summary>
+    /// <summary>
+    /// The constructor that takes no arguments, compiled to a delegate with its parameters' default values, and
+    /// the level its [Constructible] asks for, both read once per type.
+    /// </summary>
     private sealed class Creator
     {
-        public ConstructorInfo Constructor { get; private init; }
-
-        /// <summary>Type.Missing for each optional parameter, so the constructor runs with its defaults.</summary>
-        public object[] Arguments { get; private init; }
+        /// <summary>Creates the item; null when the type can never be created.</summary>
+        public Func<Item> Create { get; private init; }
 
         /// <summary>Why the type can never be created, whatever the level; null when it can.</summary>
         private string Error { get; init; }
 
         private Type Type { get; init; }
+
+        /// <summary>Whether the constructor carries [Constructible]; without it nothing may construct it.</summary>
+        private bool IsConstructible { get; init; }
+
+        private AccessLevel ConstructibleLevel { get; init; }
 
         public static Creator Build(Type type)
         {
@@ -205,16 +204,34 @@ public static class ScriptItemFactory
                 return new Creator { Type = type, Error = $"'{type.Name}' is not an item type" };
             }
 
-            var constructor = type.GetConstructor(null, null, out var parameterCount);
+            var constructor = type.GetConstructor(null, null, out _);
             if (constructor == null)
             {
                 return new Creator { Type = type, Error = $"'{type.Name}' has no constructor that takes no arguments" };
             }
 
-            var arguments = parameterCount == 0 ? [] : new object[parameterCount];
-            Array.Fill(arguments, Type.Missing);
+            // The attribute Attributes.IsConstructible reads, read the same way but once rather than per creation.
+            var attributes = constructor.GetCustomAttributes(typeof(ConstructibleAttribute), false);
+            var attribute = attributes.Length > 0 ? (ConstructibleAttribute)attributes[0] : null;
 
-            return new Creator { Type = type, Constructor = constructor, Arguments = arguments };
+            var parameters = constructor.GetParameters();
+            var arguments = new Expression[parameters.Length];
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                arguments[i] = DefaultArgument(parameters[i]);
+            }
+
+            var create = Expression.Lambda<Func<Item>>(
+                Expression.Convert(Expression.New(constructor, arguments), typeof(Item))
+            ).Compile();
+
+            return new Creator
+            {
+                Type = type,
+                Create = create,
+                IsConstructible = attribute != null,
+                ConstructibleLevel = attribute?.AccessLevel ?? AccessLevel.Owner
+            };
         }
 
         /// <summary>Null when <paramref name="level" /> may create the type; else why not.</summary>
@@ -225,94 +242,86 @@ public static class ScriptItemFactory
                 return Error;
             }
 
-            return Attributes.IsConstructible(Constructor, level)
+            return IsConstructible && level >= ConstructibleLevel
                 ? null
                 : $"access denied: '{Type.Name}' is not constructible at {level}";
         }
+
+        /// <summary>An optional parameter's default value, as the compiler would pass it.</summary>
+        private static Expression DefaultArgument(ParameterInfo parameter)
+        {
+            var type = parameter.ParameterType;
+            var value = parameter.DefaultValue;
+            if (value == null || value == DBNull.Value || value == Type.Missing)
+            {
+                return Expression.Default(type);
+            }
+
+            var underlying = Nullable.GetUnderlyingType(type) ?? type;
+            if (underlying.IsEnum && !underlying.IsInstanceOfType(value))
+            {
+                value = Enum.ToObject(underlying, value);
+            }
+
+            return Expression.Convert(Expression.Constant(value), type);
+        }
     }
 
-    /// <summary>A props string resolved on one type at one level: each property chain and its converted value.</summary>
+    /// <summary>
+    /// A props string resolved on one type at one level: a write path per name and the value already converted to
+    /// its property's type. Applying it runs each path's compiled write, with its walk and outrank checks.
+    /// </summary>
     private sealed class PreparedProps
     {
-        public static readonly PreparedProps None = new() { Chains = [], Values = [] };
+        public static readonly PreparedProps None = new() { Paths = [], Values = [] };
 
-        private PropertyInfo[][] Chains { get; init; }
+        private ScriptPropertyPath[] Paths { get; init; }
 
         private object[] Values { get; init; }
+
+        private AccessLevel Level { get; init; }
 
         /// <summary>Why the props string cannot be applied; null when it can.</summary>
         public string Error { get; private init; }
 
         public static PreparedProps Build(Type type, string props, AccessLevel level)
         {
-            if (!TrySplit(props, out var parts, out var error))
+            if (!TrySplit(props, out var parts, out var paths, out var error))
             {
                 return new PreparedProps { Error = error };
             }
 
-            var count = parts.Length / 2;
-            var chains = new PropertyInfo[count][];
-            var values = new object[count];
-
-            for (var i = 0; i < count; i++)
+            var values = new object[paths.Length];
+            for (var i = 0; i < paths.Length; i++)
             {
-                var name = parts[i * 2];
-                var text = parts[i * 2 + 1];
-
-                var chain = Properties.GetPropertyInfoChain(level, type, name, PropertyAccess.Write, out var failReason);
-                if (chain == null)
+                var leafType = paths[i].ResolveLeafType(type, level, out error);
+                if (leafType == null)
                 {
-                    return new PreparedProps { Error = $"props '{name}' on {type.Name}: {failReason}" };
+                    return new PreparedProps { Error = $"props: {error}" };
                 }
 
-                for (var j = 0; j < chain.Length - 1; j++)
+                if (!ScriptConvert.TryConvert(ScriptValue.From(parts[i * 2 + 1]), leafType, out values[i], out error))
                 {
-                    if (chain[j].PropertyType.IsValueType)
-                    {
-                        return new PreparedProps
-                        {
-                            Error = $"props '{name}' on {type.Name}: cannot write through '{chain[j].Name}', which is a value"
-                        };
-                    }
+                    return new PreparedProps { Error = $"props '{parts[i * 2]}' on {type.Name}: {error}" };
                 }
-
-                var leaf = chain[^1];
-                if (!ScriptConvert.TryConvert(ScriptValue.From(text), leaf.PropertyType, out var value, out var conversionError))
-                {
-                    return new PreparedProps { Error = $"props '{name}' on {type.Name}: {conversionError}" };
-                }
-
-                chains[i] = chain;
-                values[i] = value;
             }
 
-            return new PreparedProps { Chains = chains, Values = values };
+            return new PreparedProps { Paths = paths, Values = values, Level = level };
         }
 
         /// <summary>Sets every property on <paramref name="item" />; the error, or null when all were set.</summary>
         public string Apply(Item item)
         {
-            for (var i = 0; i < Chains.Length; i++)
+            for (var i = 0; i < Paths.Length; i++)
             {
-                var chain = Chains[i];
-                object owner = item;
-
-                // As a script write (ruling R15): every object passed through must not outrank the script level.
-                for (var j = 0; j < chain.Length - 1; j++)
+                try
                 {
-                    owner = chain[j].GetValue(owner);
-                    if (owner == null)
-                    {
-                        return $"props '{chain[j].Name}' is nil on {item.GetType().Name}";
-                    }
-
-                    if (ScriptAccessGuard.Outranks(owner))
-                    {
-                        return ScriptAccessGuard.OutranksMessage;
-                    }
+                    Paths[i].WriteConverted(item, Values[i], Level);
                 }
-
-                chain[^1].SetValue(owner, Values[i]);
+                catch (ScriptRuntimeError e)
+                {
+                    return $"props: {e.Reason}";
+                }
             }
 
             return null;

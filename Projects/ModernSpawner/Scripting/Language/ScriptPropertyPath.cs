@@ -224,8 +224,55 @@ public sealed class ScriptPropertyPath
             throw Error($"'{Display}' cannot be written");
         }
 
-        // Ruling R15, as ModernUO's Properties.WalkChain does: the root, every object reached on the way and the
-        // leaf's owner are each checked before anything is written; any that outranks the script level fails it.
+        var owner = WalkToOwner(chain, root);
+
+        if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
+        {
+            throw Error($"cannot assign to '{Display}': {conversionError}");
+        }
+
+        chain.LeafSetter(owner, converted);
+    }
+
+    /// <summary>
+    /// The leaf type this write path resolves to on <paramref name="rootType" /> at <paramref name="level" />,
+    /// under the same gates as a write; null with <paramref name="error" /> set when it does not resolve. Lets a
+    /// caller convert a value once and write it many times with <see cref="WriteConverted" />.
+    /// </summary>
+    public Type ResolveLeafType(Type rootType, AccessLevel level, out string error)
+    {
+        var chain = Resolve(rootType, level);
+        error = chain.Error ?? (chain.LeafSetter == null ? $"'{Display}' cannot be written" : null);
+        return error == null ? chain.LeafType : null;
+    }
+
+    /// <summary>
+    /// Writes a value already converted to the leaf's type (see <see cref="ResolveLeafType" />) through
+    /// <paramref name="root" />, resolved at <paramref name="level" />, with the same walk and outrank checks as
+    /// <see cref="Write" />. Failures are <see cref="ScriptRuntimeError" />s at the path's position.
+    /// </summary>
+    public void WriteConverted(object root, object converted, AccessLevel level)
+    {
+        var chain = Resolve(root.GetType(), level);
+        if (chain.Error != null)
+        {
+            throw Error(chain.Error);
+        }
+
+        if (chain.LeafSetter == null)
+        {
+            throw Error($"'{Display}' cannot be written");
+        }
+
+        chain.LeafSetter(WalkToOwner(chain, root), converted);
+    }
+
+    /// <summary>
+    /// Ruling R15, as ModernUO's Properties.WalkChain does: the root, every object reached on the way and the
+    /// leaf's owner are each checked before anything is written; any that outranks the script level fails it.
+    /// </summary>
+    private object WalkToOwner(Chain chain, object root)
+    {
         if (ScriptAccessGuard.Outranks(root))
         {
             throw Error(ScriptAccessGuard.OutranksMessage);
@@ -243,12 +290,7 @@ public sealed class ScriptPropertyPath
                 }
         }
 
-        if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
-        {
-            throw Error($"cannot assign to '{Display}': {conversionError}");
-        }
-
-        chain.LeafSetter(owner, converted);
+        return owner;
     }
 
     private double ReadNumber(Chain chain, object root)
@@ -295,24 +337,29 @@ public sealed class ScriptPropertyPath
 
     private Chain Resolve(object root)
     {
-        var chain = _fixed;
-        if (chain == null)
-        {
-            var type = root.GetType();
-            var level = ModernSpawnerAccess.ScriptLevel;
-
-            chain = _last;
-            if (chain == null || chain.RootType != type || chain.Level != level)
-            {
-                ref var shared = ref CollectionsMarshal.GetValueRefOrAddDefault(_chains, (type, Text, Access, level), out _);
-                chain = shared ??= Build(type, level);
-                _last = chain;
-            }
-        }
-
+        var chain = _fixed ?? Resolve(root.GetType(), ModernSpawnerAccess.ScriptLevel);
         if (chain.Error != null)
         {
             throw Error(chain.Error);
+        }
+
+        return chain;
+    }
+
+    /// <summary>The chain for a runtime type at a level, through the inline cache; it may carry an error.</summary>
+    private Chain Resolve(Type type, AccessLevel level)
+    {
+        if (_fixed != null)
+        {
+            return _fixed;
+        }
+
+        var chain = _last;
+        if (chain == null || chain.RootType != type || chain.Level != level)
+        {
+            ref var shared = ref CollectionsMarshal.GetValueRefOrAddDefault(_chains, (type, Text, Access, level), out _);
+            chain = shared ??= Build(type, level);
+            _last = chain;
         }
 
         return chain;

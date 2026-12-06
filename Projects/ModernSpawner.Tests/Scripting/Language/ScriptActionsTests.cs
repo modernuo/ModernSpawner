@@ -424,6 +424,72 @@ public sealed class ScriptActionsTests : IDisposable
     }
 
     [Fact]
+    public void ItemFactory_DenyListedProp_Fails()
+    {
+        // R14 through the shared write path: a props name the deny-list refuses fails before any item exists.
+        var before = World.Items.Count;
+
+        Assert.False(ScriptItemFactory.TryCreate(typeof(Key), "Name x Player true", AccessLevel.Owner, out var item, out var error));
+        Assert.Null(item);
+        Assert.Contains("access denied", error);
+
+        Assert.False(ScriptItemFactory.TryCreate(typeof(Key), "Hue 1 Deleted true", AccessLevel.Owner, out _, out error));
+        Assert.Contains("access denied", error);
+
+        Assert.Equal(before, World.Items.Count);
+    }
+
+    [Fact]
+    public void ItemFactory_CachedProps_AllocatesOnlyTheItem()
+    {
+        // After warm-up, a cached props string adds nothing to what constructing the item allocates on its own.
+        const string props = "Name \"Warm Key\" Hue 0x21";
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(ScriptItemFactory.TryCreate(typeof(Key), props, AccessLevel.GameMaster, out var warm, out _));
+            warm.Delete();
+            new Key { Name = "Warm Key", Hue = 0x21 }.Delete();
+        }
+
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var direct = new Key { Name = "Warm Key", Hue = 0x21 };
+        var directBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        direct.Delete();
+
+        start = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(ScriptItemFactory.TryCreate(typeof(Key), props, AccessLevel.GameMaster, out var created, out var error), error);
+        var factoryBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        created.Delete();
+
+        Assert.Equal(directBytes, factoryBytes);
+    }
+
+    [Fact]
+    public void Add_IntoContainerHeldByAdministrator_Fails()
+    {
+        var admin = NewPlayer(AccessLevel.Administrator);
+        var bag = new Bag();
+        admin.Backpack.DropItem(bag);
+
+        var error = ExecuteFailing("add(target, \"Gold\")", null, bag);
+
+        Assert.Contains(ScriptAccessGuard.OutranksMessage, error.Reason);
+        Assert.Empty(bag.Items);
+        Assert.Contains(ScriptAccessGuard.OutranksMessage, ExecuteFailing("add(trigMob, \"Gold\")", admin).Reason);
+    }
+
+    [Fact]
+    public void Equip_OnAdministrator_Fails()
+    {
+        var admin = NewPlayer(AccessLevel.Administrator);
+
+        var error = ExecuteFailing("equip(trigMob, \"Cloak\")", admin);
+
+        Assert.Contains(ScriptAccessGuard.OutranksMessage, error.Reason);
+        Assert.Null(admin.FindItemOnLayer(Layer.Cloak));
+    }
+
+    [Fact]
     public void Equip_EquipsItem_AndReturnsIt()
     {
         var player = NewPlayer();
