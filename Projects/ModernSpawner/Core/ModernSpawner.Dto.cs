@@ -55,7 +55,9 @@ public partial class ModernSpawner
             HoldSequence = _holdSequence,
             MaxPendingCycles = _maxPendingCycles,
             RefractoryMin = _refractoryMin,
-            RefractoryMax = _refractoryMax
+            RefractoryMax = _refractoryMax,
+            BehaviorName = BehaviorName,
+            BehaviorSettings = BehaviorSettings
         };
     }
 
@@ -129,6 +131,8 @@ public partial class ModernSpawner
         MaxPendingCycles = dto.MaxPendingCycles;
         _refractoryMin = dto.RefractoryMin;
         _refractoryMax = dto.RefractoryMax;
+
+        SetBehaviorFromImport(dto.BehaviorName, dto.BehaviorSettings);
     }
 }
 
@@ -241,6 +245,16 @@ public sealed record ModernSpawnerDto : SpawnerDto
     [JsonPropertyName("refractoryMax")]
     [JsonPropertyOrder(38)]
     public TimeSpan RefractoryMax { get; init; }
+
+    /// <summary>The attached behaviour's registered name, or null for none.</summary>
+    [JsonPropertyName("behaviorName")]
+    [JsonPropertyOrder(43)]
+    public string BehaviorName { get; init; }
+
+    /// <summary>The behaviour's <c>Name Value</c> settings, at most 512 characters; longer text is cut on import.</summary>
+    [JsonPropertyName("behaviorSettings")]
+    [JsonPropertyOrder(44)]
+    public string BehaviorSettings { get; init; }
 
     protected override BaseSpawner CreateEmpty() => new ModernSpawner();
 
