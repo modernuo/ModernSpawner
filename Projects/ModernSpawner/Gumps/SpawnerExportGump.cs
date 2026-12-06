@@ -112,7 +112,7 @@ public class SpawnerExportGump : DynamicGump
         y += 25;
 
         builder.AddHtml(20, y, Width - 40, 30,
-            "Import a previously exported configuration to apply to this spawner. Current configuration will be replaced.",
+            "Replaces this spawner's configuration with a previously exported one.",
             "#C0C0C0");
         y += 35;
 

@@ -119,7 +119,7 @@ public class PropertyBuilderGump : DynamicGump
 
         // Info text
         builder.AddHtml(20, y, Width - 40, 30,
-            "Build property assignments visually. Toggle between fixed values and random ranges.",
+            "Add properties below; each is a fixed value or a random range.",
             "#C0C0C0");
         y += 40;
 

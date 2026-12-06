@@ -196,6 +196,7 @@ public class TriggerConfigGump : DynamicGump
         if (string.IsNullOrEmpty(definition))
         {
             sb.Append("Unknown trigger");
+            return;
         }
 
         var span = definition.AsSpan();
@@ -266,15 +267,63 @@ public class TriggerConfigGump : DynamicGump
             return;
         }
 
+        // The remaining types are described from their parsed form: the speech keyword is stored base64,
+        // and kill/skill definitions carry several positional fields. A render parses a handful at most.
         if (triggerType.InsensitiveEquals("speech"))
         {
-            Span<Range> parts = stackalloc Range[3];
-            var count = span.Split(parts, ':');
-            var keyword = count > 1 ? span[parts[1]] : "unknown";
+            var speech = SpeechTrigger.Parse(definition);
             sb.Append("Speech: \"");
-            sb.Append(keyword);
-            sb.Append('"');
+            sb.Append(speech.Keyword);
+            sb.Append("\" within ");
+            sb.Append(speech.Range);
+            sb.Append(" tiles");
+            return;
         }
+
+        if (triggerType.InsensitiveEquals("kill"))
+        {
+            var kill = KillTrigger.Parse(definition);
+            sb.Append("Kill: ");
+            sb.Append(kill.RequiredKills);
+            sb.Append(kill.RequiredKills == 1 ? " kill" : " kills");
+            if (!string.IsNullOrEmpty(kill.FilterType) && !kill.FilterType.InsensitiveEquals("any"))
+            {
+                sb.Append(" of ");
+                sb.Append(kill.FilterType);
+            }
+
+            if (kill.RequireAllDead)
+            {
+                sb.Append(", all spawns dead");
+            }
+            return;
+        }
+
+        if (triggerType.InsensitiveEquals("skill"))
+        {
+            var skill = SkillTrigger.Parse(definition);
+            if (skill == null)
+            {
+                // Malformed: show it as written.
+                sb.Append(definition);
+                return;
+            }
+
+            sb.Append("Skill: ");
+            sb.Append(skill.AnySkill ? "any skill" : skill.TargetSkill.ToString());
+            if (skill.Outcome != SkillOutcome.Any)
+            {
+                sb.Append(skill.Outcome == SkillOutcome.Success ? " (success)" : " (failure)");
+            }
+
+            sb.Append(" within ");
+            sb.Append(skill.Range);
+            sb.Append(" tiles");
+            return;
+        }
+
+        // A type this gump does not describe: show the definition rather than a blank row.
+        sb.Append(definition);
     }
 
     public override void OnResponse(NetState state, in RelayInfo info)

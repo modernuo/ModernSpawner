@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Server.Engines.ModernSpawner.Preview;
 using Xunit;
 
@@ -65,6 +66,31 @@ public class ModernSpawnerGumpLayoutTests
             var layout = GumpLayout.Compile(new SpawnerSettingsGump(spawner, openOnBehavior));
             var label = Assert.Single(layout.Elements, e => e.Text == firstTabLabel);
             Assert.Equal(1, label.Page);
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void TriggerGump_DescribesEveryTriggerType()
+    {
+        var spawner = GumpPreviewScenarios.CreateFull(Location, Map.Felucca);
+        try
+        {
+            // The full scenario's first page: proximity, kill, speech, proximity, kill.
+            var layout = GumpLayout.Compile(new TriggerConfigGump(spawner));
+            var rows = layout.Elements.Where(e => e.Name == "htmlgump" && e.Text?.Contains("#F4F4F4") == true).ToList();
+
+            Assert.Collection(
+                rows,
+                r => Assert.Contains("Proximity: 8 tiles (players only)", r.Text),
+                r => Assert.Contains("Kill: 1 kill", r.Text),
+                r => Assert.Contains("Speech: \"hello\" within 10 tiles", r.Text),
+                r => Assert.Contains("Proximity: 12 tiles", r.Text),
+                r => Assert.Contains("Kill: 3 kills", r.Text)
+            );
         }
         finally
         {

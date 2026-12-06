@@ -93,7 +93,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         y += 35;
 
         // --- Timing Section ---
-        builder.AddHtml(20, y, 200, 20, "Entry-Specific Timing (Optional)", "#00BFFF");
+        builder.AddHtml(20, y, Width - 40, 20, "Entry-Specific Timing (blank = use the spawner's)", "#00BFFF");
         y += 25;
 
         // Min/Max Delay
@@ -108,7 +108,6 @@ public class SpawnerEntryWizardGump : DynamicGump
         builder.AddImageTiled(291, y - 1, 58, 20, 0xBBC);
         var maxDelay = _entry.MaxDelay == TimeSpan.Zero ? "" : _entry.MaxDelay.TotalMinutes.ToString("0.##");
         builder.AddTextEntry(294, y - 1, 53, 20, 0, TextId_MaxDelayMins, maxDelay);
-        builder.AddLabel(355, y, 0x384, "(empty = use spawner)");
         y += 35;
 
         // --- Properties Section ---
