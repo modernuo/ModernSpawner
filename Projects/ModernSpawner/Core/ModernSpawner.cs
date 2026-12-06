@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using ModernUO.Serialization;
+using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Perf;
 using Server.Engines.ModernSpawner.Positioning;
 using Server.Engines.ModernSpawner.Scripting.Language;
@@ -236,6 +237,9 @@ public partial class ModernSpawner : Spawner
     /// Runtime only: a drain list never outlives the dispatch that filled it.
     /// </summary>
     internal bool DrainRequested { get; set; }
+
+    /// <summary>The attached behaviour instance, or null. Runtime only.</summary>
+    internal SpawnerBehavior Behavior { get; set; }
 
     /// <summary>
     /// This spawner's trigger definitions, in gump order. Read-only: use

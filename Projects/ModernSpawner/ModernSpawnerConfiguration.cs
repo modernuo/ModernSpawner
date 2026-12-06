@@ -1,3 +1,4 @@
+using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Triggers;
 using Server.Engines.Spawners;
@@ -25,6 +26,9 @@ public static class ModernSpawnerConfiguration
 
         // Script actions (spec §5.4); the pure built-ins register themselves.
         ScriptActions.Configure();
+
+        // Behaviours register after the actions, so a behaviour function cannot take an action's name.
+        SpawnerBehaviors.Configure();
 
         // Pre-warm the property accessor cache for common types.
         // This eliminates the first-access compilation cost during gameplay.

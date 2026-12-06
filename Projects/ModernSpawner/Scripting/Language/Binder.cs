@@ -1,11 +1,13 @@
 using System.Collections.Generic;
+using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
 
 namespace Server.Engines.ModernSpawner.Scripting.Language;
 
 /// <summary>
 /// Binds a parsed script to its hook (spec §5.2, §5.3), after parsing and before it is shared. Every call is
-/// resolved to a <see cref="ScriptFunction" /> by its exact name, and its arity, purity and allowed hooks are
+/// resolved to a <see cref="ScriptFunction" /> by its exact name (a built-in or action first, then a function of
+/// the script's behaviour when it is compiled for one), and its arity, purity and allowed hooks are
 /// checked; every root is checked against the roots the hook provides. Each failure is recorded as a
 /// <see cref="ScriptError" /> at the call's or name's line and column, and binding goes on to report the rest.
 /// </summary>
@@ -16,7 +18,7 @@ internal static class Binder
     private const ScriptKindMask EntryKinds =
         ScriptKindMask.EntrySpawn | ScriptKindMask.EntryDeath | ScriptKindMask.EntryCondition;
 
-    public static void Bind(Statement statement, ScriptKind kind, List<ScriptError> errors)
+    public static void Bind(Statement statement, ScriptKind kind, string behaviorName, List<ScriptError> errors)
     {
         switch (statement)
         {
@@ -24,7 +26,7 @@ internal static class Binder
                 {
                     foreach (var inner in block.Statements)
                     {
-                        Bind(inner, kind, errors);
+                        Bind(inner, kind, behaviorName, errors);
                     }
 
                     break;
@@ -33,7 +35,7 @@ internal static class Binder
                 {
                     if (local.Value != null)
                     {
-                        Bind(local.Value, kind, errors);
+                        Bind(local.Value, kind, behaviorName, errors);
                     }
 
                     break;
@@ -45,12 +47,12 @@ internal static class Binder
                         BindPath(assign.Path, assign.Line, assign.Column, errors);
                     }
 
-                    Bind(assign.Value, kind, errors);
+                    Bind(assign.Value, kind, behaviorName, errors);
                     break;
                 }
             case CallStatement call:
                 {
-                    Bind(call.Call, kind, errors);
+                    Bind(call.Call, kind, behaviorName, errors);
                     break;
                 }
             case IfStatement ifStatement:
@@ -59,13 +61,13 @@ internal static class Binder
                     var blocks = ifStatement.Blocks;
                     for (var i = 0; i < conditions.Length; i++)
                     {
-                        Bind(conditions[i], kind, errors);
-                        Bind(blocks[i], kind, errors);
+                        Bind(conditions[i], kind, behaviorName, errors);
+                        Bind(blocks[i], kind, behaviorName, errors);
                     }
 
                     if (ifStatement.ElseBlock != null)
                     {
-                        Bind(ifStatement.ElseBlock, kind, errors);
+                        Bind(ifStatement.ElseBlock, kind, behaviorName, errors);
                     }
 
                     break;
@@ -73,16 +75,16 @@ internal static class Binder
         }
     }
 
-    public static void Bind(ExpressionNode expression, ScriptKind kind, List<ScriptError> errors)
+    public static void Bind(ExpressionNode expression, ScriptKind kind, string behaviorName, List<ScriptError> errors)
     {
         switch (expression)
         {
             case FunctionCallExpression call:
                 {
-                    BindCall(call, kind, errors);
+                    BindCall(call, kind, behaviorName, errors);
                     foreach (var argument in call.Arguments)
                     {
-                        Bind(argument, kind, errors);
+                        Bind(argument, kind, behaviorName, errors);
                     }
 
                     break;
@@ -98,18 +100,18 @@ internal static class Binder
                 }
             case BinaryExpression binary:
                 {
-                    Bind(binary.Left, kind, errors);
-                    Bind(binary.Right, kind, errors);
+                    Bind(binary.Left, kind, behaviorName, errors);
+                    Bind(binary.Right, kind, behaviorName, errors);
                     break;
                 }
             case UnaryExpression unary:
                 {
-                    Bind(unary.Operand, kind, errors);
+                    Bind(unary.Operand, kind, behaviorName, errors);
                     break;
                 }
             case GroupExpression group:
                 {
-                    Bind(group.Inner, kind, errors);
+                    Bind(group.Inner, kind, behaviorName, errors);
                     break;
                 }
         }
@@ -139,10 +141,16 @@ internal static class Binder
         }
     }
 
-    private static void BindCall(FunctionCallExpression call, ScriptKind kind, List<ScriptError> errors)
+    /// <summary>
+    /// Resolves a call to a built-in or action, then to a function of the script's behaviour, and checks it.
+    /// </summary>
+    private static void BindCall(
+        FunctionCallExpression call, ScriptKind kind, string behaviorName, List<ScriptError> errors
+    )
     {
         var name = call.FunctionName;
-        if (!ScriptFunctions.TryGet(name, out var fn))
+        if (!ScriptFunctions.TryGet(name, out var fn)
+            && !(SpawnerBehaviors.TryGet(behaviorName, out var behavior) && behavior.TryGetFunction(name, out fn)))
         {
             errors.Add(Error(call, $"unknown function '{name}'"));
             return;
