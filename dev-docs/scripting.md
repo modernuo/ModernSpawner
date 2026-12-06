@@ -1,7 +1,7 @@
 # Spawner scripting
 
 How staff write scripts for ModernSpawner: where they go, the language, what a script can see and do, and
-what happens when one fails. This is the author's guide; the design behind it is `architecture.md` §6.
+what happens when one fails. This is the author's guide; the design behind it is `architecture/script-language.md`.
 
 Scripting is Tier 1 of the D4 design and is built. C# behaviours for anything that reaches beyond one
 spawner (Tier 2) are still to come and are marked **planned** where they appear.

@@ -23,7 +23,7 @@ The submodule tracks ModernUO `main` at `a05138f51` (.NET 11, C# 15). Since `c02
 `IRecurrencePattern.GetNextOccurrence` to take the series start (`startUtc`); `TimeWindowRecurrencePattern`
 treats it as an inclusive lower bound because it has no cadence of its own.
 
-## Planned (see `architecture.md` §4–§5, §11; decisions D1, D2, D3, D11, D12)
+## Planned (decisions D1, D2, D3, D11, D12)
 
 - `[ImportSpawners`: GUID-based replacement, preserve `running`, no unconditional `Respawn()`.
 - Deferred: sector-range movement subscription for proximity triggers wider than 24 tiles.

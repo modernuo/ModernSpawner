@@ -53,20 +53,40 @@ out of the repo (`tools/` is gitignored).
 
 ## Rules
 
-All ModernUO rules apply verbatim. Read and follow the **Code Audit Rules** in `ModernUO/CLAUDE.md` for every
-`.cs` edit under `Projects/`. The ones that bite most often here:
+All ModernUO rules apply. The brief below is the ModernUO **Code Audit Rules** as they apply to this repo,
+and it is enough for writing code here: an implementer does not need to read `ModernUO/CLAUDE.md`. Read the
+full rule there (and its linked dev-doc) only when a change touches something the brief does not settle, such
+as background work, a non-v0 serialization change, or an upstream bug. Branch-level reviews check against
+the full rules.
 
-- Single-threaded game loop: no threads, locks, or `Task.Run` touching game state (`ModernUO/dev-docs/threading-model.md`).
-- Serialization: `[SerializationGenerator]` partial classes (`ModernUO/dev-docs/serialization.md`). ModernSpawner is
-  **unreleased**: its own types stay at version 0 and are edited in place: no version bumps, no `MigrateFrom`, no
-  migration tests. After any field change, regenerate the v0 schema JSON in `Projects/ModernSpawner/Migrations/`
-  with `dotnet tool run ModernUOSchemaGenerator -- ModernSpawner.slnx`. The ModernUO bump-and-migrate rule applies
-  from the first release on.
-- No gump may render empty; validate before constructing (`ModernUO/dev-docs/gump-system.md`).
-- Hot paths: no LINQ tier 3, no reflection, no `StringBuilder`, no `new List<T>` — use compiled expression
-  accessors (`PropertyAccessorCache`), `ValueStringBuilder`, `PooledRefList<T>`, `STArrayPool<T>`.
-- PropertyList literals are holes: `$"{"label"}\t{value}"`.
-- Braces on all control flow; `_camelCase` private fields; switch expressions where readable.
+- **Threading:** one game loop. No threads, `Task.Run`, `lock`, `volatile` or concurrent collections touching
+  game state (`ModernUO/dev-docs/threading-model.md`).
+- **Serialization:** partial classes; a new one gets `[SerializationGenerator(0)]`; `TimerExecutionToken` is never a
+  `[SerializableField]`; use `allowFieldChange:`/`fieldChanged:` for setters with side effects, and
+  `[DeserializeTimer]`/`[SaveFlag]` where they fit (`ModernUO/dev-docs/serialization.md`). ModernSpawner is
+  **unreleased**: its types stay at version 0 and are edited in place. No version bumps, no `MigrateFrom`,
+  no migration tests. After any field change, regenerate the v0 schema JSON in
+  `Projects/ModernSpawner/Migrations/` with `dotnet tool run ModernUOSchemaGenerator -- ModernSpawner.slnx`.
+- **Hot paths** (tick, movement, speech, script run): no LINQ tier 3, no reflection, no `StringBuilder`, no
+  `new List<T>`. Use `PropertyAccessorCache`, `ValueStringBuilder` (`using var`), `PooledRefList<T>`, and
+  `STArrayPool<T>.Shared` (never `ArrayPool<T>.Shared`).
+- **World access:** never iterate `World.Mobiles`/`World.Items`; use `map.GetMobilesInRange<T>()` and the like.
+- **Deletion:** cancel timers and null `Item`/`Mobile` references in `OnDelete`/`OnAfterDelete`.
+- **Ticks:** compare `Core.TickCount` values only by subtraction (`a - b < 0`), never use 0 or the sign as a
+  sentinel, and seed deadlines from a real tick (`ModernUO/dev-docs/tick-counts.md`).
+- **Strings:** on `Send*`/`Say`/`AddLabel`/`AddHtml`/`IPropertyList.Add`, pass the `$"..."` literal straight
+  in, with no ternaries, prebuilt locals, `.ToString()`, or concatenation in holes. Use `{x:L}` for
+  lowercase.
+- **Property lists:** literals are holes (`$"{"label"}\t{value}"`), and `GetProperties` never calls
+  `InvalidateProperties()`.
+- **Gumps:** no gump may render empty; validate in a static `DisplayTo()` before constructing.
+- **Logging:** `LogFactory.GetLogger(typeof(T))`, never `Console.WriteLine`.
+- **Style:** braces on all control flow; `_camelCase` private fields; switch expressions where readable. If
+  code depends on an era (`Core.AOS` and the like), ask which era to target.
+- **Comments** explain why, never what changed. Before a PR leaves draft, sweep `git diff main...HEAD` for
+  change narrative, review dialogue, hedges and commented-out code.
+- **Workflow:** a bug you were not asked to fix gets reported to the user, not fixed. Nothing goes upstream
+  (issue, PR, push) until the user has read the exact draft and approved it.
 
 ModernSpawner-specific:
 
@@ -79,8 +99,8 @@ ModernSpawner-specific:
   a match calls `spawner.RequestCycle(trigger, in context)`, which only mutates spawner state (cooldown,
   refractory, the pending-cycle queue) and asks `TriggerSystem` for a drain; the outermost dispatch runs
   the cycle once it returns. All of that state (the gate set, the queue, cooldowns, kill counts, per-entry
-  deadlines) lives on the spawner, so a tick never looks anything up. See `dev-docs/architecture.md` §5 for
-  the tick-precedence and event transition table.
+  deadlines) lives on the spawner, so a tick never looks anything up. See `dev-docs/architecture/triggers.md` §2
+  for the tick-precedence and event transition table.
 - Trigger definitions are `TriggerDefinition { Id, Text }` with a stable id generated once; mutate the list
   only through `AddTriggerDefinition`/`RemoveTriggerDefinitionAt`/`ClearTriggerDefinitions` — they assign
   the id and call `EnsureTriggersActive()` for you. Never call `TriggerSystem.ActivateTriggers` directly:
@@ -130,11 +150,22 @@ mkdir -p .claude/skills/<name> && cp ModernUO/dev-docs/claude-skills/<name>.md .
 
 ## Project docs
 
+Read the document for your topic, not the whole tree. The architecture files are small enough to read
+whole. Each of the other three large docs (~5.5k tokens each) opens with numbered sections. Read only the
+section you need: get line numbers from `grep -n '^#' <doc>`, or from the doc-index outline where that tool
+is installed (`dev-docs/.doc-index/` is a local, gitignored build).
+
 | Doc | Purpose |
 |---|---|
-| `dev-docs/product-spec.md` | What ModernSpawner is for, who uses it, feature scope |
-| `dev-docs/architecture.md` | Subsystems, data flow, ModernUO integration points |
-| `dev-docs/xmlspawner-migration.md` | Requirements for importing XmlSpawner files |
+| `dev-docs/product-spec.md` | What ModernSpawner is for, who uses it, feature scope, decisions D1–D12 (§10) |
+| `dev-docs/architecture/README.md` | System context, cross-cutting facts, and the map of the architecture files |
+| `dev-docs/architecture/entries.md` | `Core/`: spawner, entries, spawn flow; entry ownership (D1) |
+| `dev-docs/architecture/triggers.md` | Trigger state machine, tick precedence, dispatch, grammar, perf (D2, D3) |
+| `dev-docs/architecture/script-language.md` | Script language design: grammar, roots, functions, access, failures, Tier 2 (D4) |
+| `dev-docs/architecture/persistence.md` | Save formats, importers and exporters; the DTO target (D5, D6) |
+| `dev-docs/architecture/positioning-loot.md` | Positioning rules and loot templates |
+| `dev-docs/architecture/gumps-and-testing.md` | Staff gumps, perf counters, test fixture and suites |
 | `dev-docs/scripting.md` | Author's guide to the spawner script language |
+| `dev-docs/xmlspawner-migration.md` | Importing XmlSpawner files: column mapping, spawn-string translation, gaps |
 | `dev-docs/modernuo-prerequisites.md` | Engine changes needed upstream, with their PRs |
 | `docs/archive/` (gitignored) | Historical, untrusted |
