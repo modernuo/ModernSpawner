@@ -19,8 +19,11 @@ public static partial class ScriptActions
     /// </summary>
     private static ScriptValue Add(ScriptFrame frame, ExpressionNode[] args)
     {
-        var destination = args[0].Evaluate(frame).Current();
+        var destinationValue = args[0].Evaluate(frame);
         ReadCreateArguments(frame, args, out var typeName, out var props);
+
+        // Checked after every argument, so a later argument that deletes the destination leaves no orphan item.
+        var destination = destinationValue.Current();
 
         var container = destination.Object switch
         {

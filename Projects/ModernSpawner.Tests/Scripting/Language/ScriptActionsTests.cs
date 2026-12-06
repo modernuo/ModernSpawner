@@ -369,6 +369,55 @@ public sealed class ScriptActionsTests : IDisposable
     }
 
     [Fact]
+    public void Add_DestinationDeletedByALaterArgument_Fails_AndLeavesNoItem()
+    {
+        var bag = Track(new Bag());
+        bag.MoveToWorld(Home, Map.Felucca);
+        var before = World.Items.Count;
+
+        var error = ExecuteFailing("add(target, \"Gold\", delete(target) or \"Amount 5\")", null, bag);
+
+        Assert.Contains("'add'", error.Reason);
+        Assert.True(bag.Deleted);
+        Assert.Empty(bag.Items);
+        Assert.Equal(before - 1, World.Items.Count);
+    }
+
+    [Fact]
+    public void SetOn_SubjectDeletedByALaterArgument_Fails_WithNoWrite()
+    {
+        var rabbit = Track(new Rabbit { Name = "before" });
+
+        var error = ExecuteFailing("setOn(target, \"Name\", delete(target))", null, rabbit);
+
+        Assert.Contains("'setOn'", error.Reason);
+        Assert.True(rabbit.Deleted);
+        Assert.Equal("before", rabbit.Name);
+    }
+
+    [Theory]
+    [InlineData("give(target, \"Gold\", delete(target) or \"Amount 5\")")]
+    [InlineData("equip(target, \"Cloak\", delete(target) or \"Hue 5\")")]
+    [InlineData("take(target, \"Gold\", delete(target))")]
+    [InlineData("freeze(target, delete(target) or 5)")]
+    [InlineData("say(target, delete(target) or \"hi\")")]
+    public void MobileActions_SubjectDeletedByALaterArgument_Fail(string source)
+    {
+        var rabbit = Track(new Rabbit());
+        rabbit.AddItem(new Backpack());
+        rabbit.MoveToWorld(Home, Map.Felucca);
+        var before = World.Items.Count;
+
+        var error = ExecuteFailing(source, null, rabbit);
+
+        Assert.Contains("mobile expected, got nil", error.Reason);
+        Assert.True(rabbit.Deleted);
+        Assert.False(rabbit.Frozen);
+        // Deleting the rabbit deleted its backpack; nothing new was left behind.
+        Assert.Equal(before - 1, World.Items.Count);
+    }
+
+    [Fact]
     public void Add_IntoNonContainer_Fails()
     {
         var rabbit = Track(new Rabbit());
