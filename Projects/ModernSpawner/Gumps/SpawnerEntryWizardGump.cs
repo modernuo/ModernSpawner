@@ -193,6 +193,11 @@ public class SpawnerEntryWizardGump : DynamicGump
 
     public override void OnResponse(NetState state, in RelayInfo info)
     {
+        if (!ModernSpawnerAccess.CanOpen(state.Mobile))
+        {
+            return;
+        }
+
         if (_spawner.Deleted)
         {
             return;

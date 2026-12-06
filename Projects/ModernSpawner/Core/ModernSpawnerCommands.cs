@@ -17,11 +17,12 @@ public static class ModernSpawnerCommands
 {
     private static readonly ILogger Logger = LogFactory.GetLogger(typeof(ModernSpawnerCommands));
 
-    public static void Configure()
+    // Initialize runs after every Configure, so ModernSpawnerAccess has read the shard settings.
+    public static void Initialize()
     {
-        CommandSystem.Register("ImportModernSpawners", AccessLevel.Developer, ImportModernSpawners_OnCommand);
-        CommandSystem.Register("ImportXmlAsModern", AccessLevel.Developer, ImportXmlAsModern_OnCommand);
-        CommandSystem.Register("ExportModernSpawner", AccessLevel.Developer, ExportModernSpawner_OnCommand);
+        CommandSystem.Register("ImportModernSpawners", ModernSpawnerAccess.ImportExport, ImportModernSpawners_OnCommand);
+        CommandSystem.Register("ImportXmlAsModern", ModernSpawnerAccess.ImportExport, ImportXmlAsModern_OnCommand);
+        CommandSystem.Register("ExportModernSpawner", ModernSpawnerAccess.ImportExport, ExportModernSpawner_OnCommand);
     }
 
     [Usage("ImportModernSpawners <file pattern>")]

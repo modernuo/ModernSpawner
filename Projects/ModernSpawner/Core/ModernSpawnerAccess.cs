@@ -13,6 +13,7 @@ public static class ModernSpawnerAccess
     public const string AttachBehaviorKey = "modernSpawner.access.attachBehavior";
     public const string ImportExportKey = "modernSpawner.access.importExport";
     public const string LogAllActionsKey = "modernSpawner.audit.logAllActions";
+    public const string BroadcastFailuresKey = "modernSpawner.audit.broadcastFailures";
 
     public const AccessLevel DefaultOpen = AccessLevel.GameMaster;
     public const AccessLevel DefaultEditScripts = AccessLevel.GameMaster;
@@ -20,6 +21,7 @@ public static class ModernSpawnerAccess
     public const AccessLevel DefaultAttachBehavior = AccessLevel.GameMaster;
     public const AccessLevel DefaultImportExport = AccessLevel.Developer;
     public const bool DefaultLogAllActions = false;
+    public const bool DefaultBroadcastFailures = true;
 
     /// <summary>Opening the gumps, the <c>[ModernSpawner</c> command and the context menu.</summary>
     public static AccessLevel Open { get; private set; } = DefaultOpen;
@@ -39,6 +41,15 @@ public static class ModernSpawnerAccess
     /// <summary>Whether every script action is audit-logged, not only those that touch players.</summary>
     public static bool LogAllActions { get; private set; } = DefaultLogAllActions;
 
+    /// <summary>Whether a script failure is also broadcast to online staff who can open spawners.</summary>
+    public static bool BroadcastFailures { get; private set; } = DefaultBroadcastFailures;
+
+    /// <summary>True when <paramref name="m" /> may open a spawner's gumps (and keep using them).</summary>
+    public static bool CanOpen(Mobile m) => m != null && m.AccessLevel >= Open;
+
+    /// <summary>True when <paramref name="m" /> may import or export spawner files.</summary>
+    public static bool CanImportExport(Mobile m) => m != null && m.AccessLevel >= ImportExport;
+
     /// <summary>Reads every setting, writing any that is missing with its default.</summary>
     public static void Configure()
     {
@@ -48,6 +59,7 @@ public static class ModernSpawnerAccess
         AttachBehavior = ServerConfiguration.GetOrUpdateSetting(AttachBehaviorKey, DefaultAttachBehavior);
         ImportExport = ServerConfiguration.GetOrUpdateSetting(ImportExportKey, DefaultImportExport);
         LogAllActions = ServerConfiguration.GetOrUpdateSetting(LogAllActionsKey, DefaultLogAllActions);
+        BroadcastFailures = ServerConfiguration.GetOrUpdateSetting(BroadcastFailuresKey, DefaultBroadcastFailures);
     }
 
     /// <summary>Sets every level for a test; arguments left out return to their defaults.</summary>
@@ -57,7 +69,8 @@ public static class ModernSpawnerAccess
         AccessLevel scriptLevel = DefaultScriptLevel,
         AccessLevel attachBehavior = DefaultAttachBehavior,
         AccessLevel importExport = DefaultImportExport,
-        bool logAllActions = DefaultLogAllActions
+        bool logAllActions = DefaultLogAllActions,
+        bool broadcastFailures = DefaultBroadcastFailures
     )
     {
         Open = open;
@@ -66,5 +79,6 @@ public static class ModernSpawnerAccess
         AttachBehavior = attachBehavior;
         ImportExport = importExport;
         LogAllActions = logAllActions;
+        BroadcastFailures = broadcastFailures;
     }
 }

@@ -46,6 +46,7 @@ public class SpawnerSettingsGump : DynamicGump
     public override bool Singleton => true;
 
     private readonly bool _openOnBehavior;
+    private bool _canImportExport = true;
 
     /// <param name="spawner">The spawner to edit.</param>
     /// <param name="openOnBehavior">Open on the Behavior tab, so a toggle there re-opens where it was pressed.</param>
@@ -53,6 +54,12 @@ public class SpawnerSettingsGump : DynamicGump
     {
         _spawner = spawner;
         _openOnBehavior = openOnBehavior;
+    }
+
+    public override void SendTo(NetState ns)
+    {
+        _canImportExport = ModernSpawnerAccess.CanImportExport(ns.Mobile);
+        base.SendTo(ns);
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
@@ -257,13 +264,21 @@ public class SpawnerSettingsGump : DynamicGump
         builder.AddLabel(InputX + 105, y + 3, 0x384, "Configure Scripts...");
         y += RowHeight;
 
-        // Export button
-        builder.AddButton(LabelX, y, 0xFA5, 0xFA7, ButtonId_Export);
-        builder.AddLabel(LabelX + 35, y + 3, 0x384, "Export to File...");
+        // Export button: hidden from staff below modernSpawner.access.importExport
+        if (_canImportExport)
+        {
+            builder.AddButton(LabelX, y, 0xFA5, 0xFA7, ButtonId_Export);
+            builder.AddLabel(LabelX + 35, y + 3, 0x384, "Export to File...");
+        }
     }
 
     public override void OnResponse(NetState state, in RelayInfo info)
     {
+        if (!ModernSpawnerAccess.CanOpen(state.Mobile))
+        {
+            return;
+        }
+
         if (_spawner.Deleted)
         {
             return;
@@ -323,6 +338,12 @@ public class SpawnerSettingsGump : DynamicGump
                 return;
 
             case ButtonId_Export:
+                if (!ModernSpawnerAccess.CanImportExport(from))
+                {
+                    from.SendMessage(0x22, "You do not have access to export spawners.");
+                    break;
+                }
+
                 SaveSettings(info);
                 from.SendGump(new SpawnerExportGump(_spawner));
                 return;

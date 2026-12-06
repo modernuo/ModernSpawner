@@ -356,17 +356,17 @@ public partial class ModernSpawner : Spawner
         return clone;
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(AccessLevel.GameMaster)]
     public ModernSpawner()
     {
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(AccessLevel.GameMaster)]
     public ModernSpawner(string spawnedName) : base(spawnedName)
     {
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(AccessLevel.GameMaster)]
     public ModernSpawner(
         int amount, int minDelay, int maxDelay, int team, Rectangle3D spawnBounds = default,
         params ReadOnlySpan<string> spawnedNames
@@ -381,7 +381,7 @@ public partial class ModernSpawner : Spawner
     {
     }
 
-    [Constructible(AccessLevel.Developer)]
+    [Constructible(AccessLevel.GameMaster)]
     public ModernSpawner(
         int amount, TimeSpan minDelay, TimeSpan maxDelay, int team = 0, Rectangle3D spawnBounds = default,
         params ReadOnlySpan<string> spawnedNames
@@ -1390,7 +1390,7 @@ public partial class ModernSpawner : Spawner
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (from.AccessLevel >= AccessLevel.Developer)
+        if (ModernSpawnerAccess.CanOpen(from))
         {
             from.SendGump(new ModernSpawnerGump(this));
         }
