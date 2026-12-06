@@ -578,7 +578,25 @@ public partial class ModernSpawner : Spawner
     {
         using var _ = SpawnerMetrics.MeasureSpawnFromEntry();
 
-        var placed = Spawn(entry, out var flags);
+        bool placed;
+        EntryFlags flags;
+
+        if (entry.IsActionEntry)
+        {
+            // Ruling Q8: no type name means no entity. The condition and the spawn script (target = nil) run
+            // and the attempt counts as placed; nothing joins Spawned.
+            flags = EntryFlags.None;
+            placed = OnBeforeSpawn(entry);
+            if (placed)
+            {
+                ScriptRunner.Run(entry.GetScript(EntryScriptHook.Spawn), this, entry, null, _cycleTriggeringMobile);
+            }
+        }
+        else
+        {
+            placed = Spawn(entry, out flags);
+        }
+
         entry.Valid = flags;
 
         if (placed)

@@ -98,6 +98,11 @@ public class SpawnEntryData
     [JsonPropertyName("type")]
     public Type Type { get; set; }
 
+    /// <summary>True for an action entry: no type, it only runs its scripts (ruling Q8).</summary>
+    [JsonPropertyName("action")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Action { get; set; }
+
     [JsonPropertyName("maxCount")]
     public int MaxCount { get; set; }
 

@@ -16,6 +16,12 @@ namespace Server.Engines.ModernSpawner;
 [SerializationGenerator(0)]
 public partial class ModernSpawnerEntry : SpawnerEntry
 {
+    /// <summary>
+    /// True when the entry has no type name: it spawns nothing and only runs its condition and spawn script
+    /// (ruling Q8).
+    /// </summary>
+    public bool IsActionEntry => string.IsNullOrEmpty(SpawnedName);
+
     // The generator resolves dirty tracking on the declared type only (SerializationGenerator #58).
     [DirtyTrackingEntity]
     private BaseSpawner Owner => Parent;

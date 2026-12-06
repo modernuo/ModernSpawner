@@ -1,19 +1,21 @@
 # XmlSpawner → ModernSpawner Migration Requirements
 
-Status: draft v1, 2026-09-08. Source-format facts were verified against the legacy XmlSpawner code in
-`modernuo/XmlSpawner-for-Modernuo` (`XmlSpawner/XmlSpawner.cs`, `BaseXmlSpawner.cs`, `SpawnerExporter.cs`)
-and the archived knowledge base (`docs/archive/XmlSpawner-Knowledge-Base.md`, gitignored). Assumes decisions D4–D6 and D9
-from `product-spec.md`.
+Status: `[ImportXmlSpawners` imports `<Spawns><Points>` files and translates spawn strings; §3 and §5 describe
+what it does today and §8 lists the gaps. The offline DTO converter is not built.
+
+Source-format facts were verified against the legacy XmlSpawner code in `modernuo/XmlSpawner-for-Modernuo`
+(`XmlSpawner/XmlSpawner.cs`, `BaseXmlSpawner.cs`, `SpawnerExporter.cs`) and the archived knowledge base
+(`docs/archive/XmlSpawner-Knowledge-Base.md`, gitignored). Assumes decisions D4–D6 and D9 from `product-spec.md`.
 
 ## 1. Scope
 
 **In:** converting XmlSpawner `.xml` files (produced by `[XmlSave`, `[XmlSaveAll`, `XmlSaveSingle`) into
-ModernUO `SpawnerDto` JSON files that `[ImportSpawners` loads, with a per-file, per-spawner report.
+spawners in the world through the in-game `[ImportXmlSpawners` command, with a per-file, per-spawner report.
+Translation of spawn strings into entries, scripts and conditions is covered in §4–§5.
 
 **Out:** reading XmlSpawner binary world saves; in-world replacement of live `XmlSpawner` items;
 XmlAttachments, XmlQuests, XmlItems, talking NPCs; the RunUO distro `<spawners>` format (ModernUO's own
-`[ImportSpawners` reads it already); the invented `//XmlSpawner` and `//SpawnPoint` layouts that
-`Migration/XmlSpawnerMigrator.cs` targets (that class is removed).
+`[ImportSpawners` reads it already); the invented `//XmlSpawner` and `//SpawnPoint` layouts, which the importer does not read.
 
 ## 2. Source format
 
@@ -54,144 +56,233 @@ CA clear on advance     DN/DX subgroup min/max delay (min)   SP spawns per tick 
 `{RND,4,8}`), so the parser must split on the known `:MX=`/`:OBJ=` key boundaries, not on every colon.
 Legacy `<Objects>` (pre-Objects2 files) is `type=count:type=count`.
 
-Numeric columns are written with `ToString()` in the server's culture; parse invariant with fallback.
+Numeric columns are written with `ToString()` in the server's culture. The importer parses them with the
+invariant culture, and a spawner column that does not parse fails that spawner.
 `MinDelay`/`MaxDelay` are minutes unless `DelayInSec` is `True`. `TODStart`/`TODEnd` are `TotalMinutes`.
 `Duration` is in **minutes**, `DespawnTime` in **hours** (`XmlSpawner.cs:6695,6742`). `TriggerProbability` is a
 fraction compared against `RandomDouble()`, not a percentage (`XmlSpawner.cs:2324`). `WayPoint` is a name or
 `SERIAL,n`. The supported dialect is the ServUO-era XmlSpawner carried in `XmlSpawner-for-Modernuo`;
-older RunUO XmlSpawner2 exports may differ and are reported, not silently accepted.
+older RunUO XmlSpawner2 exports may differ, and the importer does not detect the dialect.
 
 ## 3. Column mapping
 
+What `XmlSpawnerImporter` does with each column today. **Implemented** columns are read and carried.
+**Dropped, reported** columns are read and produce a plain report line. **Not read** columns are ignored with
+no report line; each one is a gap in §8.
+
 | XmlSpawner column | ModernSpawner target | Disposition |
 |---|---|---|
-| `Name` | `name` | copy |
-| `UniqueId` | `guid` | copy (keeps re-import idempotent) |
-| `Map`, `CentreX/Y/Z` | `map`, `location` | copy; `X/Y/Width/Height` → `spawnBounds` (the spawn area); Width/Height 0 → bounds = the spawner tile |
-| `Range` | `walkingRange` | XmlSpawner `HomeRange` is the creature's `RangeHome` (`XmlSpawner.cs:8604`), not the spawn area |
-| `IsHomeRangeRelative` | `spawnLocationIsHome` | true = home is where it spawned; false = home is the spawner |
-| `MaxCount` | `count` | copy |
-| `MinDelay`, `MaxDelay`, `DelayInSec` | `minDelay`, `maxDelay` | convert to TimeSpan |
-| `Team` | `team` | copy |
-| `WayPoint` | `wayPoint` (base) | name or `SERIAL,n`; resolve at import; warn if missing |
-| `IsGroup` | base `Group` | XmlSpawner "group" = respawn all when all dead; maps to base `Group` (all-dead-then-bulk-respawn), not the `AllEntries` cycle mode |
-| `IsRunning` | `running` | copy (DTO needs a `running` field — add) |
-| `SequentialSpawning` (≥0) | `cycleMode = Sequential`, `currentSubgroup` | value is the starting subgroup |
-| `Amount` | — | stack amount for item spawns; emit `target.Amount = n` in entry script when > 1 |
-| `ProximityRange` (≥0) | trigger `proximity:range`, or the range folded into a `speech` trigger when `SpeechTrigger` is also present | with `AllowGhostTriggering`, `AllowNPCTriggering` → `playersOnly` = !NPC; ghost flag unsupported → warn |
-| `ProximityTriggerSound`, `ProximityTriggerMessage` | trigger `onTriggered` feedback: `sound(id)`, `msg(trigMob, "text")` | fires on an *accepted* trigger with the triggering mobile (`XmlSpawner.cs:2324`), not on activate |
-| `TriggerProbability` (fraction) | spawner-level trigger `chance` | one roll per accepted trigger, not per trigger type |
-| `SpeechTrigger` | trigger `speech:text`, folding `ProximityRange` (or a default range) and `PlayerPropertyName` into the same definition | one case-insensitive substring match (`XmlSpawner.cs:2385`); do not split on commas; XmlSpawner tests proximity, speech and the player property conjunctively, so all three become one `speech` trigger with a `when:` condition rather than independent (effectively OR'd) triggers |
-| `SkillTrigger` | trigger `skill:<Skill>[+\|-]:<range>:<min>[-<max>]:<los>:<cooldown>` | XmlSpawner syntax `SkillName[+/-][,min,max]` (`+` success only, `-` failure only) maps directly onto the outcome suffix and value window; `<range>` is the node's `ProximityRange` (10 when absent); XmlSpawner's own skill trigger never fired (verified in both the ServUO sources and the ModernUO port: the parsed skill-trigger fields are declared and read, but never assigned), so there is no runtime behaviour to preserve — only the intended semantics carry over |
-| `TODStart`, `TODEnd`, `TODMode` | `game_time_window` (mode 1) / `wall_time_window` (mode 0) gate | minutes → hour:minute; XmlSpawner despawned live spawns when the window closed, D2 keeps them running (lifetimes are D10) — reported as a difference |
-| `MinRefractory`, `MaxRefractory` | spawner-wide `RefractoryMin`/`RefractoryMax` | minutes → `TimeSpan`; belongs to the spawner's accepted-event state (rolled once per accepted event), not to each translated trigger |
-| `KillReset` | kill trigger `resetAfterTicks` | count of spawn ticks without a kill before the kill counter resets (`XmlSpawner.cs:6735`) — add field or warn |
-| `TickReset` | `disableGlobalAutoReset` | XmlSpawner semantics; drop only with a warning, never silently |
-| `Duration` (minutes) | — | per-spawn lifetime; **not in ModernSpawner today** (D10, still open) — reported in the migration report and dropped, not approximated |
-| `DespawnTime` (hours) | spawner `despawnWhenIdle` | spawner-level despawn when no players nearby; distinct mechanism — warn in v1 |
-| `ExternalTriggering` | `triggerActivated = true` with no event triggers | external only via `Trigger()` |
-| `SpawnOnTrigger` | `mode:tick` + `MaxPendingCycles = 1`, or `MaxPendingCycles = 0` | `False` defers the accepted event to the next tick behind a one-slot queue (`mode:tick`); absent or `True` reproduces XmlSpawner's own run-now-or-drop semantics (`MaxPendingCycles = 0`, never latches) |
-| `RegionName` | trigger/positioning `region:name` | positioning rule `region` (planned) |
-| `PlayerPropertyName` | per-trigger `when:` expression on the folded `speech`/`proximity` trigger (§8) | translated where the property test allows it; an untranslatable expression is reported and the trigger is migrated without its `when:` condition, not dropped |
-| `ObjectPropertyItemName/Name`, `SetPropertyItemName`, `Item/NoItem/Mob/Player*TriggerName` | property triggers | **unsupported** (PropertyTrigger removed by design) → warn and drop, include the expression in the report. `PlayerTriggerName` belongs here too: it names a specific player who may trigger the spawner, which no D2 trigger class expresses |
-| `InContainer`, `Container*` | container spawning | unsupported → warn |
-| `ConfigFile`, `TickReset` | — | drop silently |
+| `Name` | `Name` | implemented: copied |
+| `UniqueId` | — | not read. Re-importing a file creates every spawner again (§8) |
+| `Map`, `CentreX/Y/Z` | map, location | implemented: copied. An unknown map or `Internal` fails that spawner |
+| `X`, `Y`, `Width`, `Height` | `SpawnBounds` | implemented when `Width` and `Height` are both above 0: a rectangle from `X`,`Y` covering every Z. Otherwise no bounds are set and `Range` applies |
+| `Range` | `HomeRange` | implemented only when there are no bounds: it becomes the spawn radius, and `WalkingRange` follows it. XmlSpawner's `HomeRange` was the creature's `RangeHome` (`XmlSpawner.cs:8604`), not the spawn area |
+| `IsHomeRangeRelative` | — | not read (§8) |
+| `MaxCount` | `Count` | implemented: copied. It is also the default `MX=` for an entry that has none |
+| `MinDelay`, `MaxDelay`, `DelayInSec` | `MinDelay`, `MaxDelay` | implemented: minutes, or seconds when `DelayInSec` is `True` |
+| `Team` | `Team` | implemented: copied |
+| `WayPoint` | — | not read (§8) |
+| `IsGroup` | base `Group` | implemented. XmlSpawner "group" = respawn all when all dead, which is base `Group`, not the `AllEntries` cycle mode |
+| `IsRunning` | `Running` | implemented: `False` imports the spawner stopped and it is not respawned on import. A spawner with an untranslated piece is stopped regardless (§4.1) |
+| `SequentialSpawning` | `CycleMode`, `CurrentSubgroup` | implemented: ≥ 0 → `Sequential`, otherwise `Random`; a value above 0 is the starting subgroup |
+| `Amount` | — | not read (§8) |
+| `ProximityRange` (≥ 0) | trigger `proximity:range:true:false:5:0`, or the range of the `speech` trigger when `SpeechTrigger` is present | implemented: players only, no line of sight, 5 s cooldown |
+| `AllowGhostTriggering`, `AllowNPCTriggering` | — | not read: every imported trigger is players-only (§8) |
+| `ProximityTriggerSound`, `ProximityTriggerMessage` | — | dropped, reported: an approximation line, `dropped (no trigger feedback hook yet)` (a sound id of 0 or below is ignored). XmlSpawner played them on an accepted trigger (`XmlSpawner.cs:2324`) |
+| `TriggerProbability` | — | not read: every accepted trigger fires (§8) |
+| `SpeechTrigger` | trigger `speech:text`, with `ProximityRange` (10 when absent) as its range | implemented: one case-insensitive substring match (`XmlSpawner.cs:2385`), not split on commas. When it is present, no separate `proximity` trigger is added |
+| `SkillTrigger` | trigger `skill:<Skill>[+\|-]:<range>:<min>[-<max>]:False:5` | implemented: XmlSpawner `SkillName[+/-][,min,max]` (`+` success only, `-` failure only); `<range>` is `ProximityRange` (10 when absent). An unknown skill name or an inverted window drops the trigger with a server log warning only, no report line. XmlSpawner's own skill trigger never fired (its parsed fields are read but never assigned), so only the intended semantics carry over |
+| `TODStart`, `TODEnd`, `TODMode` | `wall_time_window` (mode 0) / `game_time_window` (mode 1) gate | implemented: minutes → hour:minute; the game-time window keeps whole hours only. Reported: XmlSpawner despawned live spawns when the window closed, ModernSpawner keeps them |
+| `MinRefractory`, `MaxRefractory` | `RefractoryMin`, `RefractoryMax` | implemented: minutes → `TimeSpan`, spawner-wide. A max below the min is clamped to the min and reported |
+| `KillReset` | — | not read (§8) |
+| `TickReset` | — | not read (§8) |
+| `Duration` (minutes) | — | dropped, reported: a per-spawn lifetime, which ModernSpawner does not have (D10) |
+| `DespawnTime` (hours) | — | not read (§8) |
+| `ExternalTriggering` | — | not read (§8) |
+| `SpawnOnTrigger` | `MaxPendingCycles`, `mode:tick` | implemented: `False` → `MaxPendingCycles = 1` and `mode:tick` on every event trigger, deferring the accepted event to the next tick; `True` or absent → `MaxPendingCycles = 0`, XmlSpawner's run-now-or-drop |
+| `RegionName` | — | not read (§8) |
+| `PlayerPropertyName` | the event trigger's `when:` (§5.2) | implemented. An untranslatable test stops the spawner (§4.1) and the trigger is migrated without it |
+| `ItemTriggerName`, `NoItemTriggerName` | joined into the same `when:` as `carries(…)` (§5.2) | implemented, as `PlayerPropertyName` |
+| `ObjectPropertyItemName`, `ObjectPropertyName`, `SetPropertyItemName`, `MobTriggerName`, `MobPropertyName`, `PlayerTriggerName` | — | not read: no D2 trigger class expresses them (§8) |
+| `InContainer`, `ContainerX/Y/Z` | — | not read (§8) |
+| `ConfigFile` | — | not read |
+| `Objects2`, legacy `Objects` | entries | implemented: §4. `Objects` is read only when `Objects2` is absent |
+
+When `PlayerPropertyName`, `ItemTriggerName` or `NoItemTriggerName` is present with neither `SpeechTrigger` nor
+`ProximityRange`, a default-range (10) `proximity` trigger carries the `when:`. Every imported event trigger
+makes the spawner `TriggerActivated`.
 
 ## 4. Spawn-string grammar → entry
 
 XmlSpawner: `[#prefix[,args]/][#CONDITION,expr/]TypeName[,arg,…]/Prop/Value[/Prop/Value…]`.
-Keyword entries (`SET/…`, `SPAWN,…`, `GOTO/…`, `DESPAWN,…`, `COMMAND/…`, `GIVE/…`, `SETON*`) are entries whose
-"type" is a keyword; they execute instead of spawning.
+`XmlSpawnString` parses it once and `XmlSpawnTranslator.Translate` maps it. Parsing follows the source:
+`{…}` substitutions first, then the `#PREFIX` directives (separated by `;`, they stack), then a split on `/`
+at the top level only, then the first segment on `,` for constructor arguments. A `/` inside a `<…>` item
+group or an `@` literal never splits, and `@` consumes the rest of the string. A trailing `/` is accepted.
 
-Parsing must follow the source (`XmlSpawner.cs:8397-8420`): first perform `{…}` substitutions on the whole
-string, then peel `#PREFIX` directives repeatedly (they are separated by `;` and may stack, e.g.
-`#XY,1,2;#WET/Type`), then split the remainder on `/`, then the first segment on `,` for constructor
-arguments. Constructor arguments can themselves be substitutions with commas (`Phantom,{RND,4,8},{RND,1,5}`
-appears in distributed spawn files), so substitution runs before any splitting. The current importer splits
-on `,` first and swallows property tails containing commas — a bug to fix. Prefixes are a *set*, not a
-single slot.
+Every spawn string yields an `XmlEntryTranslation`: the type name, `Parameters`, literal `Properties`, a spawn
+script, an entry condition, the approximations and the untranslated pieces. An entry whose type name is `""` is
+an **action entry** (below).
+
+### 4.1 Untranslated means stopped
+
+Any piece the translator cannot reproduce sets the spawner `Running = false` on import. Each piece appends
+`XmlSpawner not imported: {original} ({reason})` to the spawner's `Notes` on a new line (existing text kept) and
+adds one report line, `{spawner}: not imported: {original} ({reason}); imported stopped`.
+
+- An entry with a real type keeps everything that did translate and loses only the piece.
+- A keyword entry that translates to nothing is not added. A spawner whose entries were all untranslated imports
+  stopped with no entries.
+- A `PlayerPropertyName`, `ItemTriggerName` or `NoItemTriggerName` that does not translate is also untranslated:
+  the trigger is migrated without that test and the spawner is stopped.
+- A script that would not compile is untranslated, never stored: a `SETONTHIS` property outside the visible
+  list, a `#CONDITION` on a property that is not visible, an unknown item type.
+
+**Approximations** are translated but differ from XmlSpawner. They add `{spawner}: approximated: {original}
+({what changed})` to the report; the spawner is not stopped.
+
+### 4.2 Entry mapping
 
 | Element | Target | Disposition |
 |---|---|---|
-| `TypeName` | `entries[].name` | validate with `AssemblyHandler.FindTypeByName`; unresolved → error row |
-| `,arg1,arg2` | `entries[].parameters` (space-separated) | copy; arguments containing `{RND,…}`/`{…}` substitutions must be evaluated per spawn → needs an entry-level `parametersExpression` or warn |
-| `/Prop/Value` literal | `properties` = `Prop Value …` (D6) | values with spaces are quoted per `CommandSystem.Split` |
-| `/Prop/@literal` | `Prop literal` | strip `@` |
-| `/Prop/0x..` | keep hex | ModernUO property parser accepts hex |
-| `/Prop/RND,a,b` or `INC,a,b` | entry script `target.Prop = random(a,b)` / `target.Prop = target.Prop + random(a,b)` | translate |
-| `/Prop/{expr}` substitution | entry script assignment with translated expr | translate where §5 allows, else warn |
-| `/Prop/TRIGMOB` | `target.Prop = trigMob` | translate (needs entity assignment in coercion) |
-| `/Prop/MOB,name` | `target.Prop = findMobile("name")` | add built-in; translate |
-| `/Prop/PLAYERSINRANGE,r` | `playersNearby(r)` | translate |
-| `/Prop/RANDNAME,type` | — | warn; ModernUO has `NameList.RandomName` — add `randomName("type")` built-in |
-| `Skills[0]/Value/100` | `target.Skills[0].Value = 100`? | indexers unsupported → translate `Skills.Name/Value` form (`target.Skills.Swordsmanship.Base = 100`); numeric indexers warn |
-| `Backpack.AddItem/Gold,1000` | loot template or `give(...)` | warn; suggest loot template |
-| `#CONDITION,expr/Type` | `entries[].condition` (D4) | translate expr per §5 |
-| `#RANDOM`, `*` | default / warn | `*` (ignore surface) unsupported |
-| `#ROWFILL/#XFILL`, `#COLFILL/#YFILL` | `row_fill`, `column_fill` | translate |
-| `#EDGE/#PERIMETER` | `perimeter` | translate (no edge cycling) |
-| `#PLAYER` | `player_relative:0,0` | translate |
-| `#WAYPOINT,name` | `waypoint:name` | translate |
-| `#RELXY,x,y` | `relative_to_last:x,y` | relative to the **previous spawn position** (`XmlSpawner.cs:9998`); needs ordered placement state — rule to add |
-| `#DXY,x,y` | `relative:x,y` | relative to the **spawner**, not the player |
-| `#XY,x,y[,z]` | `absolute:x,y,z` | translate |
-| `#WET` | `water` | translate |
-| `#TILES,…` / `#NOTILES,…` | `tiles:…` / `notiles:…` | translate |
-| `#ITEMID,…` / `#NOITEMID,…` | `itemid:…` / `noitemid:…` | rules to add |
+| `TypeName` | entry type | resolved with `AssemblyHandler.FindTypeByName`; unresolved → untranslated (`unknown type`), no entry |
+| `,arg1,arg2` | entry `Parameters` (space-separated, quoted when needed) | translate. A `{…}` in a constructor argument is untranslated: there is no per-spawn parameters expression |
+| `/Prop/Value` literal | entry `Properties` (`Prop Value`) | translate, after the property gate |
+| `/Prop/@literal` | `Prop literal` | `@` stripped; the rest of the string is the value |
+| `/Prop/RND,a,b` | spawn script `target.Prop = random(a, b)` | translate |
+| `/Prop/INC,a[,b]` | `target.Prop = target.Prop + random(a, b)` (or `+ a`) | translate (not inside an item group) |
+| `/Prop/RNDLIST`, `RNDSTRLIST`, `RNDBOOL`, `TRIGMOB`, `RANDNAME,type`, `PLAYERSINRANGE,r` | `randomFrom(…)`, `chance(0.5)`, `trigMob`, `randomName(…)`, `playersNearby(r)` | translate |
+| `/Prop/{expr}` | spawn script assignment, text pieces joined with `..` | translate. Only inside a `/Prop/` value |
+| `/Prop/MOB`, `MUL`, `AMOUNTCARRIED`, `TRIGSKILL`, every `GET*`, `MY`, `[…]` groups | — | untranslated |
+| `#CONDITION,test` | entry condition (compiled once) | translate through the property-test grammar (§5.2); a second `#CONDITION` is untranslated |
+| other `#` prefixes (`#XY`, `#DXY`, `#RELXY`, `#WET`, `#TILES`, `#NOTILES`, `#XFILL`, `#YFILL`, `#EDGE`, `#PLAYER`, `#WAYPOINT`), leading `*` | — | untranslated, `positioning prefix not translated yet`. Mapping them to positioning rules is a separate row |
 | `MX=` | `maxCount` | copy |
 | `SB=` | `subgroup` | copy |
-| `SP=` | spawns per tick | ModernSpawner has none; `SP>1` → warn (or add per-entry `spawnsPerTick`) |
-| `DN=`/`DX=` | entry `minDelay`/`maxDelay` | copy (per-subgroup in XmlSpawner; per-entry here — note in report) |
-| `RT=`, `KL=`, `RK=`, `CA=`, `TO=`, `PR=` | kill-tracking, timeout, pack range | warn and drop in v1 |
+| `SP=` | spawn probability | the importer reads it as a probability (1 = 100%); XmlSpawner's writer documents it as spawns per tick. Known gap (§8) |
+| `DN=`/`DX=` | entry `minDelay`/`maxDelay` | copy (per-subgroup in XmlSpawner, per-entry here) |
+| `RT=`, `KL=`, `RK=`, `CA=`, `TO=`, `PR=` | — | read past and dropped |
+
+Every `/Prop/` on an entry whose type resolves, literal or scripted, passes the **property gate**: the path is
+resolved for write at the script access level (`ScriptPropertyPath`) against the entry's type. A failure is
+untranslated with the gate's message. Literals that pass stay in entry `Properties`; keyword values go into the
+spawn script.
+
+### 4.3 Object modifiers (the `/…` chain)
+
+These are the modifiers XmlSpawner runs against the spawned object. They translate into the entry spawn script,
+with spawned items held in locals (`i1`, `i2`).
+
+| Modifier | Script | Notes |
+|---|---|---|
+| `ADD/<Type/Prop/Value…>`, `ADD/Type` | `local i1 = add(target, "Type"[, "props"])`, then `setOn(i1, …)` for scripted values | the item type must be constructible at the script level; item constructor arguments, a `{` in the type and `ADD` nested in an `ADD`/`EQUIP`/`GIVE` group are untranslated |
+| `EQUIP/<…>` | `local i1 = equip(target, "Type")` | approximation: fails and stops the script where XmlSpawner fell back to the pack |
+| `GIVE/<…>` | `give(target, "Type"…)` | scripted properties are guarded with `if i1 then … end` because `give` returns nil when the item stacks |
+| `MSG,p[,hue]/text`, `SENDMSG/text` | `say(target, …)`, `msg(target, …)` | approximation when a hue is present: the hue is dropped |
+| `SOUND,n` | `sound(n)` | approximation: plays at the spawner, not the object |
+| `EFFECT,id[,dur]` | `effect(id, speed, dur)` | the x/y/z form is untranslated. Approximation inside a `SETONTRIGMOB` chain: plays at the spawner |
+| `DELETE` | `delete(target)` | |
+| `ATTACH/xmlfreeze,seconds` | `freeze(target, seconds)` | only `0 < seconds ≤ 3600`; every other attachment is untranslated |
+| a `p` below 1 (`ADD,0.1`, `ATTACH,0.5`) | statements wrapped in `if chance(p) then … end` | |
+
+Item-special types (`ARMOR`, `WEAPON`, `JARMOR`, `JWEAPON`, `SHIELD`, `SARMOR`, `LOOT`, `JEWELRY`, `POTION`,
+`SCROLL`, `NECROSCROLL`, `LOOTPACK`, `TAKEN`, `GIVEN`, `ITEM`, `MULTIADDON`) and the modifiers `KILL`, `POISON`,
+`DAMAGE`, `UNEQUIP`, `MUSIC`, `MEFFECT`, `BOLTEFFECT`, `PEFFECT`, `ANIMATE`, `OFFSET`, `ASCIIMSG`,
+`SENDASCIIMSG`, `SAY`, `SPEECH` and `BCAST` are untranslated (`{KEYWORD} not translated`). `BCAST` is
+shard-wide, and `broadcast` is local.
 
 ## 5. Keyword and condition translation
 
-The translation targets the Tier-1 script language and its action set (`architecture.md` §6.3): a strict
-Lua subset with `~=`, `nil`, `..`, `local` and `if … end`, and the local actions `cancel`, `spawn`,
-`despawn`, `goto`, `add`, `equip`, `give`, `take`, `freeze`, `delete`, `msg`, `say`, `broadcast`, `sound`,
-`effect` and `setOn`. Cross-spawner keywords (`SPAWN`, `DESPAWN`, `ACTIVATE`, `DEACTIVATE` and `SETONMOB`
-aimed at another spawner by name, `GETONSPAWN`/`SETONSPAWN`) are Tier 2: the importer stops importing them
-with a report line (PR 3). Rows below that emit a cross-spawner or `findMobile`/`findSerial` call describe
-the older plan and are superseded by this note.
+The translation targets the Tier-1 script language and its local actions (`architecture.md` §6.3). Emitted
+scripts are the Lua subset: `~=`, `nil`, `..`, `and`/`or`/`not`, one statement per line. Every emitted script is
+compiled at import. Nothing is stored that does not compile.
+
+### 5.1 Keyword entries (action entries)
+
+An entry whose type is a keyword runs instead of spawning. It imports as an **action entry**: `SpawnedName` is
+`""`, the translated statements are the entry's spawn script, and `#CONDITION` is its entry condition.
+
+At spawn time an action entry runs the entry condition, then the spawn script with `target = nil`. The attempt
+counts as placed (full entry delay), but nothing joins `Spawned`, so the entry never fills and does not count
+toward the spawner's `Count`. An action entry with no spawn script does nothing. The spawn loop makes one attempt
+per cycle, so an action entry cannot spin it.
+
+| XmlSpawner | Script | Disposition |
+|---|---|---|
+| `SETONTRIGMOB/<modifier chain>` | `trigMob.Prop = …`, `setOn(trigMob, …)` | translate. Properties are gated against `Mobile`. `DELETE` is an approximation: it fails on a player, where XmlSpawner skipped players silently |
+| `SETONTHIS/<chain>` | `spawner.Prop = …` | translate for the script-visible, writable properties (`scripting.md` §5.2); anything else is untranslated with the gate's message |
+| `GIVE[,p]/Type`, `GIVE[,p]/<Type/Prop/Value…>` | `give(trigMob, "Type", …)` | translate; item-special types and constructor arguments are untranslated |
+| `TAKE[,p[,q[,bank[,type]]]]/name` | `take(trigMob, "Item"\|type, "name"[, q])` | approximation, always: takes up to `q` matching items (default 1) where XmlSpawner removed the first matching item whole, or `q` from a stack. A bank flag other than `false` is untranslated |
+| `TAKEBYTYPE[,p[,q[,bank]]]/Type` | `take(trigMob, "Type"[, nil, q])` | as `TAKE` |
+| `SPAWN,subgroup` | `spawn(subgroup)` | translate |
+| `DESPAWN,subgroup` | `despawn(subgroup)` | translate |
+| `SPAWN,name,subgroup`, `DESPAWN,name,subgroup` | — | untranslated, `on another spawner not translated` (Tier 2) |
+| `GOTO/subgroup` | `goto(subgroup)` and `spawner.HoldSequence = true` | approximation, always: `goto` only moves a sequential spawner, and XmlSpawner also switched the spawner to sequential. The importer does not change the cycle mode |
+| `EFFECT,id[,dur]` | `effect(id, speed, dur)` | translate; plays at the spawner, as the keyword does |
+| `SOUND,n` | `sound(n)` | translate |
+
+The `trigMob` keywords (`SETONTRIGMOB`, `GIVE`, `TAKE`, `TAKEBYTYPE`) are wrapped in `if trigMob then … end`.
+XmlSpawner does nothing when no mobile triggered the spawn, and a timed cycle has none, so the guard stops the
+script failing and broadcasting.
+
+Untranslated keyword heads, each reported as `{KEYWORD} not translated` or `{KEYWORD} arguments not translated`:
+`SETONMOB`, `SETONSPAWN`, `SETONCARRIED`, `SET`, `SETVAR`, `GETONMOB`, `GETONSPAWN`, `GUMP`, `WAIT`,
+`WAITUNTIL`, `WHILE`, `IF`, `COMMAND`, `CAST`, `ACTIVATE`/`DEACTIVATE` of another spawner, and the other names in
+§4.3. A target that XmlSpawner resolved by name or serial is not imported.
+
+### 5.2 Property tests: `#CONDITION`, `PlayerPropertyName`, carried items
 
 Condition grammar (`BaseXmlSpawner.TestItemProperty` family): `prop op value` with `=`, `!=`/`!`, `<`, `>`,
-`<=`, `>=`, `~` (not), joined by `&` and `|`, operands `prop`, `TRIGMOB.prop`, `GETONTHIS,…`, literals.
+`<=`, `>=` and `~` (not), joined by `&` and `|`. `XmlSpawnerPropertyExpression` translates it.
 
 | XmlSpawner | ModernSpawner | Disposition |
 |---|---|---|
-| `A=B`, `A!=B`, `A<B`… | `A == B`, `A != B`, … | translate |
+| `A=B`, `A!=B`, `A<B`… | `A == B`, `A ~= B`, `A < B`… | translate |
 | `~expr` | `not expr` | translate |
-| `&`, `\|` | `and`, `or` | translate **preserving XmlSpawner's grouping**: mixed operators nest right-recursively (`A & B \| C` = `A & (B \| C)`, `BaseXmlSpawner.cs:1752`), so emit explicit parentheses |
-| `TRIGMOB.Karma` | `trigMob.Karma` | translate |
-| `GETONTHIS,prop` | `spawner.prop` | translate |
-| `GETONMOB,name,prop` | `findMobile("name").prop` | translate with built-in |
-| `PLAYERSINRANGE,r` | `playersNearby(r)` | translate |
-| `RND,a,b` | `random(a,b)` | translate |
-| Keyword entries: `SET/prop/val` | entry script `setOn(spawner, …)`? — XmlSpawner `SET` targets the *spawner's SetItem*/`SETONTHIS` | translate `SETONTHIS`→`spawner.prop = …`, `SETONTRIGMOB`→`trigMob.prop = …`, `SETONMOB,name`→`setOn(findMobile("name"), …)`; bare `SET` → warn |
-| `SPAWN,spawner,sub` | `spawn("spawner", sub)` | translate (subgroup-addressed after D4) |
-| `DESPAWN,spawner,sub` | `despawn("spawner", sub)` | translate |
-| `GOTO/sub` | `goto(sub)` | translate |
-| `GIVE/type[/props]` | `give("type")` | add built-in; translate |
-| `SET,0x40001234/prop/val` (serial target) | `setOn(findSerial(0x40001234), …)` | serials rarely survive a migration; resolve at import, report unresolved, and **disable the entry** rather than run a fragment |
-| `GUMP,…`, `WAIT,…` | — | `WAIT` holds the sequence at runtime (`XmlSpawner.cs:8050`); dropping it and running the rest changes the encounter. Mark the spawner `running=false` with a report line unless the operator opts into approximation |
-| `COMMAND/…` | — | reject (security), listed in report |
+| `&`, `\|` | `and`, `or` | translate **preserving XmlSpawner's grouping**: mixed operators nest right-recursively (`A & B \| C` = `A and (B or C)`) |
+| bare `Prop` (letters, digits, `_`, `.`) | `spawner.Prop` in `#CONDITION`; `trigMob.Prop` in `PlayerPropertyName` | translate on the property side; the property must be script-visible. Anything else there is untranslated (`unsupported property reference`) |
+| `TRIGMOB.Prop` | `trigMob.Prop` | translate, on either side. A `#CONDITION` that reads `TRIGMOB.` becomes `trigMob ~= nil and (…)`, so a timed spawn does not raise a failure broadcast |
+| number, `0x` hex, `true`/`false` | the literal | translate |
+| any other bare word on the value side | a quoted string | translate; XmlSpawner property tests are never quoted |
+| `GETONTHIS,prop`, `GETONMOB,…`, `RND,a,b`, `PLAYERSINRANGE,r`, anything with a comma | — | untranslated (`unsupported construct`) |
 
-Keyword *entries* become script-only entries: entry with `name = ""`, `maxCount = 0`, and the translated
-statements in `onSpawnScript`. Requires the runtime to support "action entries" that execute without
-spawning (ModernSpawner has none today; add or reject). **Decision needed.**
+`PlayerPropertyName` becomes the `when:` of the folded `speech`/`proximity` trigger. `ItemTriggerName` and
+`NoItemTriggerName` use `XmlCarriedExpression` and are joined to it with `and`. A carried term is
+`name[,type]`:
+
+| XmlSpawner | ModernSpawner |
+|---|---|
+| `ItemTriggerName=name` | `carries(trigMob, "Item", "name")` |
+| `ItemTriggerName=name,Type` | `carries(trigMob, "Type", "name")`; the name matches exactly (case-sensitive) |
+| `ItemTriggerName=*,Type`, `*` | `carries(trigMob, "Type")`, `carries(trigMob, "Item")`; a name of `*` matches any name |
+| `A&B\|C` | nested right-recursively, `A and (B or C)` |
+| `NoItemTriggerName=…` | `not (` the translation of the carried test `)`, as XmlSpawner applies De Morgan to it |
+| a type that does not resolve to an `Item` type | untranslated (`unknown item type {Type}`); `carries()` would always be false for it |
+| `EQUIPPED`, numeric objectives, `ATTACHMENT` terms, an empty name | untranslated |
+
+The joined `when:` is compiled as a trigger condition at import. If it does not compile, the tests that made it
+up are one untranslated piece (`does not compile: {first error}`), the trigger is migrated with no `when:`, and
+the spawner is stopped (§4.1).
 
 ## 6. Tool shape
 
-- Command: `[ImportXmlSpawners <glob> [--dry-run] [--out <dir>]` (Administrator). Parses off-loop (files
-  can be tens of MB), writes DTO JSON to `Distribution/Data/Spawns/imported/<file>.json` and a report to
-  `<file>.report.md`, then (unless dry-run) invokes the same path as `[ImportSpawners`.
-- Report per spawner: `guid`, name, location, status (`ok`/`approximated`/`partial`/`skipped`), and one line
-  per warning with the original text and what was done.
-- Summary: counts by status, unresolved types, unsupported keywords by frequency.
-- Idempotent: re-importing a file with the same `UniqueId`s replaces spawners with matching `guid`.
-- Also usable offline (a console entry point in the test/benchmark project or a `dotnet run` tool) so
-  staff can validate a file without a live server. **Decision needed** whether this is the seed of the D7
-  external tool.
+`[ImportXmlSpawners <glob>` (Developer, `modernSpawner.access.importExport`) is the one XmlSpawner importer. It
+reads `<Spawns><Points>` files and creates the spawners in the world; it does not write DTO JSON.
+
+- Per file: imported, failed and **stopped** counts, then the report lines. **Stopped** counts spawners stopped
+  for untranslated content; a spawner stopped only by `IsRunning=False` is not counted.
+- Report lines: `{spawner}: not imported: {original} ({reason}); imported stopped` for an untranslated piece
+  (the spawner is stopped, and the same text is in its `Notes`), `{spawner}: approximated: {original} ({what
+  changed})` for an approximation, and plain notes for dropped columns (`Duration`, time-of-day behaviour,
+  `ProximityTriggerSound`/`ProximityTriggerMessage` with `(dropped (no trigger feedback hook yet))`).
+- A spawner imported stopped, for untranslated content or because the file said `IsRunning=False`, is not
+  respawned. A running spawner is respawned when the command asks for it.
+- That respawn runs `Spawn()` `Count` times, so a running spawner's action entries (`SPAWN`, `GOTO`,
+  `SETONTHIS`, `EFFECT`, …) run once at import with no triggering mobile. The `trigMob` keywords are guarded
+  (§5.1) and do nothing then.
+- Legacy `<Objects>` files are read when `Objects2` is absent.
+
+An offline converter that writes DTO JSON with a dry-run mode is not built; D9 and D7 decide whether it is.
+
 
 ## 7. Acceptance
 
@@ -200,13 +291,38 @@ spawning (ModernSpawner has none today; add or reject). **Decision needed.**
   XmlAttach, XmlSockets and XmlQuest content, which is out of scope: the converter must classify those
   spawners/entries and report them rather than fail, and the fixture may be filtered to the in-scope subset.
   Fixtures are anonymised (spawner names and notes that identify the shard are scrubbed) before commit.
-- Golden tests: fixture → DTO JSON → import → assert spawner fields, entries, triggers, scripts compile.
-- Report tests: every unsupported construct yields exactly one warning with the original text.
-- Round trip: DTO JSON → `[ExportSpawners` → identical JSON.
+- Golden tests: `Fixtures/XmlSpawner/translation.xml` is synthetic (no XmlSpawner-format export exists in
+  any distributed source); a partner export can be added later as a golden fixture, anonymised as above. Tests
+  import it and assert spawner fields, entries, action entries, `when:` conditions and Notes, and that every
+  stored script and `when:` compiles.
+- Report tests: every untranslated piece yields exactly one report line and one Notes line with the original
+  text and reason; every approximation yields one report line.
 
-## 8. Known gaps in the current importer to fix or replace
+## 8. Known gaps
 
-From `docs/audit/serialization-migration.md` §2e: wrong column names (`SequentialSpawn`, `SmartSpawning`,
-`HoldSequence`), TOD minutes read as hours, realtime TOD dropped, `SP` treated as probability, comma-before-
-slash split, culture-sensitive `Parse`, no type validation, `IsHomeRangeRelative` ignored, legacy
-`<Objects>` ignored, no keyword handling, and `XmlSpawnerMigrator` reading formats nobody writes.
+This is the single list of what the importer does not do yet. §3 marks each column it concerns as not read.
+
+- **Re-import duplicates.** `UniqueId` is not read and nothing matches an imported spawner to an existing one, so
+  importing the same file twice creates every spawner twice.
+- **Columns not read**, with no report line and no stop: `IsHomeRangeRelative` (`Range` always becomes the
+  `HomeRange` when the bounds are empty), `WayPoint`, `Amount`, `TriggerProbability` (every accepted trigger
+  fires), `AllowGhostTriggering`/`AllowNPCTriggering` (every trigger is players-only), `KillReset`, `TickReset`,
+  `DespawnTime`, `ExternalTriggering`, `RegionName`, `InContainer`/`ContainerX/Y/Z`, and the property and
+  mobile trigger columns (`ObjectPropertyItemName`, `ObjectPropertyName`, `SetPropertyItemName`,
+  `MobTriggerName`, `MobPropertyName`, `PlayerTriggerName`). A spawner that relied on `MobTriggerName` or
+  `PlayerTriggerName` therefore imports running and fires for any player.
+- `Duration` is reported and dropped: ModernSpawner has no per-spawn lifetime (D10). A time-of-day window no
+  longer despawns live spawns when it closes.
+- An unknown `SkillTrigger` skill name, or an inverted value window, drops the trigger with only a server log
+  warning.
+- `SP=` is read as a spawn probability; XmlSpawner's writer documents it as spawns per tick.
+- The `RT`/`TO`/`KL`/`RK`/`CA`/`PR` entry keys are read past and dropped.
+- Positioning prefixes (`#XY`, `#DXY`, `#RELXY`, `#WET`, `#TILES`, `#NOTILES`, `#XFILL`, `#YFILL`, `#EDGE`,
+  `#PLAYER`, `#WAYPOINT`, a leading `*`) are untranslated and stop the spawner.
+- `{…}` substitutions in a type name or constructor arguments are untranslated; there is no per-spawn parameters
+  expression.
+- Cross-spawner and by-name keywords are untranslated (Tier 2).
+- Property tests: `GETONTHIS`, `GETONMOB`, `RND`, `PLAYERSINRANGE` and any other comma construct are untranslated.
+- A `#CONDITION` that reads `TRIGMOB.` is guarded as a whole, `trigMob ~= nil and (…)`. A mixed test such as
+  `Count>1|TRIGMOB.Karma<0` is therefore false on every timed cycle, where XmlSpawner still passed on `Count>1`.
+  A per-term guard would be faithful.

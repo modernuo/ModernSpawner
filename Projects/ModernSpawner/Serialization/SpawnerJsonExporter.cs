@@ -113,7 +113,8 @@ public static class SpawnerJsonExporter
     {
         var entryData = new SpawnEntryData
         {
-            Type = AssemblyHandler.FindTypeByName(entry.SpawnedName),
+            Type = entry.IsActionEntry ? null : AssemblyHandler.FindTypeByName(entry.SpawnedName),
+            Action = entry.IsActionEntry,
             MaxCount = entry.SpawnedMaxCount,
             Probability = entry.SpawnedProbability,
             Subgroup = entry.Subgroup

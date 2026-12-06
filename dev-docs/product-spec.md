@@ -150,9 +150,11 @@ Players never interact with it directly; they experience its output.
 See `xmlspawner-migration.md`. v1 target: offline conversion of `<Spawns><Points>` files into DTO JSON with
 a report; live ModernUO import of the result.
 
-Status: Partial. Two in-game importers create spawners directly in the world: `[ImportXmlAsModern` reads
-`<Spawns><Points>`, and `[ImportXmlSpawners` returns a migration report. There is no offline conversion to DTO
-JSON yet.
+Status: Partial. One in-game importer, `[ImportXmlSpawners`, reads `<Spawns><Points>` files and creates spawners
+directly in the world. Spawn strings are translated into entries, spawn scripts, entry conditions and action entries;
+a spawner with anything untranslatable imports **stopped**, with the original text and reason in its Notes and the
+report, and approximations are listed in the report. Positioning prefixes, cross-spawner keywords and item-special
+types are not translated. There is no offline conversion to DTO JSON yet.
 
 ### 5.8 Staff UI
 
@@ -219,7 +221,7 @@ stated conditions.
 | **D6** | Entry `Properties` syntax | ModernUO's `Name Value` pairs; ranges/expressions live in entry scripts | **Ruled** |
 | **D7** | Long-script authoring | External staff tool with an authenticated channel to the server (offline authoring alone is insufficient: staff have no box access). A structured, non-free-text gump representation of the expression language is a second option to explore. Gumps show read-only previews meanwhile | **Ruled** (direction); design pending |
 | **D8** | Gump access level | GameMaster | Open (default assumed) |
-| **D9** | XmlSpawner migration scope | Offline `.xml` → DTO JSON with report; lossless translation only; unreproducible encounter logic imports **stopped** with a report line | Open (default assumed) |
-| **D10** | Action entries and per-spawn lifetimes | Wanted. Entity-free action entries and per-entry despawn timers, compiled once at definition time; no per-spawn string parsing | **Ruled** (perf condition) |
+| **D9** | XmlSpawner migration scope | Offline `.xml` → DTO JSON with report; lossless translation only; unreproducible encounter logic imports **stopped** with a report line | Open (default assumed). The stopped rule is built into the in-game importer; the offline DTO converter is not |
+| **D10** | Action entries and per-spawn lifetimes | Wanted. Entity-free action entries and per-entry despawn timers, compiled once at definition time; no per-spawn string parsing | **Ruled** (perf condition). Action entries are built; per-spawn lifetimes are not |
 | **D11** | Base class | Derive from `Spawner`; where `Spawner` is not extensible enough, add virtuals/hooks upstream rather than bypassing it | **Ruled** |
 | **D12** | Per-entry enable/disable | Add `Enabled` to ModernUO's `SpawnerEntry` (default true, not written when default) so both stock and modern spawners get XmlSpawner's entry lock | **Ruled** |

@@ -21,7 +21,7 @@ public static partial class ScriptActions
 {
     private const int DefaultMessageHue = 0x3B2;
     private const int DefaultBroadcastRange = 10;
-    private const int DefaultEffectSpeed = 10;
+    internal const int DefaultEffectSpeed = 10;
     private const int DefaultEffectDuration = 30;
 
     // The write path of each setOn call whose path is a literal, bound by the validator when the script compiles.

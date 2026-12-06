@@ -15,7 +15,7 @@ public class XmlSpawnerPropertyExpressionTests
     [Theory]
     [InlineData("Karma>0", "trigMob.Karma > 0")]
     [InlineData("Karma=0", "trigMob.Karma == 0")]
-    [InlineData("Karma!=0", "trigMob.Karma != 0")]
+    [InlineData("Karma!=0", "trigMob.Karma ~= 0")]
     [InlineData("Karma<0", "trigMob.Karma < 0")]
     [InlineData("Karma>=0", "trigMob.Karma >= 0")]
     [InlineData("Karma<=0", "trigMob.Karma <= 0")]
@@ -25,6 +25,18 @@ public class XmlSpawnerPropertyExpressionTests
     public void TryTranslate_SingleComparison_TranslatesOperatorAndOperands(string xml, string expected)
     {
         Assert.True(XmlSpawnerPropertyExpression.TryTranslate(xml, out var expression, out var reason));
+        Assert.Equal(expected, expression);
+        Assert.Null(reason);
+    }
+
+    [Theory]
+    [InlineData("Count>1", "spawner.Count > 1")]
+    [InlineData("TRIGMOB.Karma<0", "trigMob.Karma < 0")]
+    [InlineData("Count!=0&TRIGMOB.Karma>0", "(spawner.Count ~= 0 and trigMob.Karma > 0)")]
+    [InlineData("Running=true", "spawner.Running == true")]
+    public void TryTranslate_WithRoot_BarePropertiesReadTheRoot(string xml, string expected)
+    {
+        Assert.True(XmlSpawnerPropertyExpression.TryTranslate(xml, "spawner", out var expression, out var reason));
         Assert.Equal(expected, expression);
         Assert.Null(reason);
     }

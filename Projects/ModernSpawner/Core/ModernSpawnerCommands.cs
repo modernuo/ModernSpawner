@@ -21,7 +21,7 @@ public static class ModernSpawnerCommands
     public static void Initialize()
     {
         CommandSystem.Register("ImportModernSpawners", ModernSpawnerAccess.ImportExport, ImportModernSpawners_OnCommand);
-        CommandSystem.Register("ImportXmlAsModern", ModernSpawnerAccess.ImportExport, ImportXmlAsModern_OnCommand);
+        CommandSystem.Register("ImportXmlSpawners", ModernSpawnerAccess.ImportExport, ImportXmlSpawners_OnCommand);
         CommandSystem.Register("ExportModernSpawner", ModernSpawnerAccess.ImportExport, ExportModernSpawner_OnCommand);
     }
 
@@ -91,15 +91,15 @@ public static class ModernSpawnerCommands
             totalImported, files.Count, watch.Elapsed.TotalSeconds);
     }
 
-    [Usage("ImportXmlAsModern <file pattern>")]
+    [Usage("ImportXmlSpawners <file pattern>")]
     [Aliases("XmlToModern")]
     [Description("Imports XmlSpawner XML files as ModernSpawners. Supports both ServUO and Sno's export formats.")]
-    private static void ImportXmlAsModern_OnCommand(CommandEventArgs e)
+    private static void ImportXmlSpawners_OnCommand(CommandEventArgs e)
     {
         if (e.Arguments.Length == 0)
         {
-            e.Mobile.SendMessage("Usage: [ImportXmlAsModern <file pattern>");
-            e.Mobile.SendMessage("Example: [ImportXmlAsModern Spawns/*.xml");
+            e.Mobile.SendMessage("Usage: [ImportXmlSpawners <file pattern>");
+            e.Mobile.SendMessage("Example: [ImportXmlSpawners Spawns/*.xml");
             e.Mobile.SendMessage("Supports ServUO XmlSpawner format and Sno's export format.");
             return;
         }
@@ -124,7 +124,9 @@ public static class ModernSpawnerCommands
         var watch = Stopwatch.StartNew();
         var totalImported = 0;
         var totalFailed = 0;
+        var totalStopped = 0;
         var totalErrors = new List<string>();
+        var totalNotes = new List<string>();
 
         foreach (var file in files)
         {
@@ -133,6 +135,8 @@ public static class ModernSpawnerCommands
             var result = XmlSpawnerImporter.ImportFromFile(file.FullName, respawn: true);
             totalImported += result.Imported;
             totalFailed += result.Failed;
+            totalStopped += result.Stopped;
+            totalNotes.AddRange(result.Notes);
 
             if (result.Errors.Count > 0)
             {
@@ -146,14 +150,15 @@ public static class ModernSpawnerCommands
                 }
             }
 
-            e.Mobile.SendMessage($"  {result.Imported} imported, {result.Failed} failed");
+            e.Mobile.SendMessage(
+                $"  {result.Imported} imported ({result.Stopped} stopped for untranslated content), {result.Failed} failed");
             SpawnerAudit.ImportRan(e.Mobile, file.FullName, result.Imported);
         }
 
         watch.Stop();
 
         e.Mobile.SendMessage(
-            $"Total: {totalImported} spawners from {files.Count} files ({watch.Elapsed.TotalSeconds:F2}s, {totalFailed} failures)");
+            $"Total: {totalImported} spawners from {files.Count} files ({watch.Elapsed.TotalSeconds:F2}s, {totalStopped} stopped, {totalFailed} failures)");
 
         if (totalErrors.Count > 10)
         {
@@ -161,8 +166,24 @@ public static class ModernSpawnerCommands
         }
 
         Logger.Information(
-            "Imported {Count} XmlSpawners as ModernSpawners from {FileCount} files in {Duration:F2}s ({Failures} failures)",
-            totalImported, files.Count, watch.Elapsed.TotalSeconds, totalFailed);
+            "Imported {Count} XmlSpawners as ModernSpawners from {FileCount} files in {Duration:F2}s ({Stopped} stopped, {Failures} failures)",
+            totalImported, files.Count, watch.Elapsed.TotalSeconds, totalStopped, totalFailed);
+
+        // Notes flag approximated or dropped content: the first 20 go to the caller, all of them to the log.
+        for (var i = 0; i < totalNotes.Count && i < 20; i++)
+        {
+            e.Mobile.SendMessage(totalNotes[i]);
+        }
+
+        if (totalNotes.Count > 20)
+        {
+            e.Mobile.SendMessage($"... and {totalNotes.Count - 20} more notes (see log)");
+        }
+
+        foreach (var note in totalNotes)
+        {
+            Logger.Information("Import note: {Note}", note);
+        }
 
         foreach (var error in totalErrors)
         {
