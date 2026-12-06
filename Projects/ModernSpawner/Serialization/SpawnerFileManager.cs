@@ -12,9 +12,60 @@ namespace Server.Engines.ModernSpawner.Serialization;
 public static class SpawnerFileManager
 {
     /// <summary>
-    /// Default export directory for spawner files.
+    /// Export directory for spawner files. A relative value is resolved against
+    /// <see cref="Core.BaseDirectory" />, never against the process working directory.
     /// </summary>
     public static string ExportDirectory { get; set; } = Path.Combine("Exports", "Spawners");
+
+    /// <summary>
+    /// The absolute export directory every file name is resolved inside.
+    /// </summary>
+    public static string ExportRoot => Path.GetFullPath(ExportDirectory, Core.BaseDirectory);
+
+    /// <summary>
+    /// Resolves a bare file name inside <see cref="ExportRoot" />. Rooted paths, directory
+    /// separators of either platform, drive or stream colons, and the <c>.</c>/<c>..</c>
+    /// names are refused, so a name typed into a gump can never reach outside the root.
+    /// </summary>
+    public static bool TryResolvePath(string fileName, out string fullPath)
+    {
+        fullPath = null;
+
+        if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or ".." ||
+            fileName.AsSpan().IndexOfAny('/', '\\', ':') >= 0 || Path.IsPathRooted(fileName))
+        {
+            return false;
+        }
+
+        var root = ExportRoot;
+        var candidate = Path.GetFullPath(Path.Join(root, fileName));
+
+        // Belt and braces: the resolved file must sit directly in the root.
+        if (!string.Equals(
+                Path.GetDirectoryName(candidate),
+                Path.TrimEndingDirectorySeparator(root),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+            ))
+        {
+            return false;
+        }
+
+        fullPath = candidate;
+        return true;
+    }
+
+    private static string ResolvePathOrThrow(string fileName)
+    {
+        if (!TryResolvePath(fileName, out var fullPath))
+        {
+            throw new ArgumentException(
+                $"'{fileName}' is not a plain file name inside the export folder.",
+                nameof(fileName)
+            );
+        }
+
+        return fullPath;
+    }
 
     /// <summary>
     /// Exports a spawner to a file, detecting format from extension.
@@ -35,10 +86,8 @@ public static class SpawnerFileManager
             fileName += ".json";
         }
 
-        // Ensure directory exists
+        var filePath = ResolvePathOrThrow(fileName);
         EnsureExportDirectory();
-
-        var filePath = Path.Combine(ExportDirectory, fileName);
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
 
         switch (extension)
@@ -69,14 +118,13 @@ public static class SpawnerFileManager
     {
         ArgumentNullException.ThrowIfNull(spawners);
 
-        EnsureExportDirectory();
-
         if (!Path.HasExtension(fileName))
         {
             fileName += ".json";
         }
 
-        var filePath = Path.Combine(ExportDirectory, fileName);
+        var filePath = ResolvePathOrThrow(fileName);
+        EnsureExportDirectory();
         SpawnerJsonExporter.ToFile(spawners, filePath);
 
         return filePath;
@@ -95,11 +143,7 @@ public static class SpawnerFileManager
             throw new ArgumentException("File path cannot be empty", nameof(filePath));
         }
 
-        // Handle relative paths
-        if (!Path.IsPathRooted(filePath))
-        {
-            filePath = Path.Combine(ExportDirectory, filePath);
-        }
+        filePath = ResolvePathOrThrow(filePath);
 
         if (!File.Exists(filePath))
         {
@@ -120,10 +164,7 @@ public static class SpawnerFileManager
     /// </summary>
     public static List<ModernSpawner> ImportMultiple(string filePath, Map defaultMap = null)
     {
-        if (!Path.IsPathRooted(filePath))
-        {
-            filePath = Path.Combine(ExportDirectory, filePath);
-        }
+        filePath = ResolvePathOrThrow(filePath);
 
         if (!File.Exists(filePath))
         {
@@ -148,10 +189,7 @@ public static class SpawnerFileManager
     {
         ArgumentNullException.ThrowIfNull(spawner);
 
-        if (!Path.IsPathRooted(filePath))
-        {
-            filePath = Path.Combine(ExportDirectory, filePath);
-        }
+        filePath = ResolvePathOrThrow(filePath);
 
         if (!File.Exists(filePath))
         {
@@ -186,7 +224,7 @@ public static class SpawnerFileManager
     {
         EnsureExportDirectory();
 
-        return Directory.EnumerateFiles(ExportDirectory, "*.*")
+        return Directory.EnumerateFiles(ExportRoot, "*.*")
             .Where(f =>
             {
                 var ext = Path.GetExtension(f).ToLowerInvariant();
@@ -205,10 +243,7 @@ public static class SpawnerFileManager
 
         try
         {
-            if (!Path.IsPathRooted(filePath))
-            {
-                filePath = Path.Combine(ExportDirectory, filePath);
-            }
+            filePath = ResolvePathOrThrow(filePath);
 
             if (!File.Exists(filePath))
             {
@@ -246,14 +281,9 @@ public static class SpawnerFileManager
     /// <summary>
     /// Gets a preview of a spawner file's contents.
     /// </summary>
-    public static SpawnerFileInfo GetFileInfo(string filePath)
+    public static SpawnerFileInfo GetFileInfo(string fileName)
     {
-        if (!Path.IsPathRooted(filePath))
-        {
-            filePath = Path.Combine(ExportDirectory, filePath);
-        }
-
-        if (!File.Exists(filePath))
+        if (!TryResolvePath(fileName, out var filePath) || !File.Exists(filePath))
         {
             return null;
         }
@@ -362,10 +392,7 @@ public static class SpawnerFileManager
 
     private static void EnsureExportDirectory()
     {
-        if (!Directory.Exists(ExportDirectory))
-        {
-            Directory.CreateDirectory(ExportDirectory);
-        }
+        Directory.CreateDirectory(ExportRoot);
     }
 }
 

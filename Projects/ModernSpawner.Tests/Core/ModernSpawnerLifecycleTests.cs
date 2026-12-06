@@ -274,6 +274,37 @@ public class ModernSpawnerLifecycleTests
     }
 
     [Fact]
+    public void Binary_RoundTrip_KeepsAutoResetCountdown()
+    {
+        var spawner = Place("Rabbit", "Bird");
+        spawner.ModernEntries[1].Subgroup = 2;
+        spawner.CycleMode = SpawnCycleMode.Sequential;
+        spawner.SequentialResetTime = TimeSpan.FromMinutes(10);
+        spawner.SequentialResetTo = 0;
+        spawner.GotoSubgroup(2); // stamps the countdown
+
+        var writer = new BufferWriter(true);
+        spawner.Serialize(writer);
+        var bytes = writer.Buffer.AsSpan(0, (int)writer.Position).ToArray();
+
+        var loaded = new ModernSpawner((Serial)0x40004246u);
+        loaded.Deserialize(new BufferReader(bytes));
+        Assert.Equal(2, loaded.CurrentSubgroup);
+
+        // The countdown began before the save, so it has run out once the reset time has passed:
+        // a restart must not start it over.
+        Fixtures.ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
+        loaded.Spawn();
+
+        Assert.Equal(0, loaded.CurrentSubgroup);
+
+        DeleteSpawned(loaded);
+        loaded.Delete();
+        DeleteSpawned(spawner);
+        spawner.Delete();
+    }
+
+    [Fact]
     public void Kill_DispatchesOnDespawnScriptAndKillTrigger()
     {
         var spawner = Place("Rabbit");

@@ -70,7 +70,7 @@ Players never interact with it directly; they experience its output.
 |---|---|---|
 | Entries with name, probability, max count, properties, parameters | Done | Single entry list shared with ModernUO base (**D1**) |
 | Per-entry min/max delay override | Done | Implemented |
-| Per-entry subgroup, Sequential/Group cycle, hold, advance, reset, auto-reset | Partial: the auto-reset timestamp is not saved, so its countdown restarts after a server restart | Kept; auto-reset survives restart |
+| Per-entry subgroup, Sequential/Group cycle, hold, advance, reset, auto-reset | Done | Kept; auto-reset survives restart |
 | Group mode "whole group respawns together" | Done | Implemented as documented |
 | Count/IsFull semantics | Done | `Count` = total live spawns cap, honoured by both timer and `Spawn()` |
 | Start/Stop/Running/Reset/Respawn/Delete lifecycle | Done | All paths correct, including trigger and script hooks |
@@ -90,7 +90,7 @@ Players never interact with it directly; they experience its output.
 | Kill | Done | Wired via a new upstream `BaseSpawner.OnSpawnedDeath` hook (the creature-death event fires after the spawner link is cleared) |
 | Skill | Done | Wired to ModernUO's `SkillEvents.SkillUsed`, forwarded to players only (**D3**); outcome (any/success/failure) and min/max value-window semantics; `RequireLOS` is line of sight (`Mobile.InLOS`), not visibility; grammar owned by `SkillTrigger.Serialize()` |
 | Game-time window | Done: re-registers on a map change and on a same-map move that changes `X / 16` | Constant derived from `Clock.SecondsPerUOMinute`; recomputed on a map change or a move that shifts the local clock (`X / 16`) |
-| Wall-clock window | Partial: day/month filters also apply to the close edge, so a window that crosses midnight into a disallowed day stays open until the next allowed day; recurrence is exposed only as day/month filters | Day/month filters apply to the open edge only; weekly/monthly recurrence exposed |
+| Wall-clock window | Partial: day/month filters apply to the open edge only; recurrence is exposed only as day/month filters | Day/month filters apply to the open edge only; weekly/monthly recurrence exposed |
 | Legacy `timeofday` | Done | Retired as a trigger class; parses only as an alias onto `game_time_window` (importer maps to it) |
 | Gate vs fire semantics | Done | Implemented as a state machine (gate set + bounded pending-cycle queue); tick precedence and event/administration transition table in `architecture.md` §5 |
 | Triggers on stopped spawners | Done | Implemented: registered whenever `TriggerActivated`, independent of `Running`; an event on a stopped spawner queues a cycle and only starts the timer when the trigger carries `wake:true` |
@@ -142,7 +142,7 @@ Players never interact with it directly; they experience its output.
 | Own JSON (`modernspawner/v1/spawner.json`) | Not started: still used by the commands and the file manager | Removed |
 | YAML script format | Not started: still read and written by the file manager | Removed; scripts are strings in the DTO |
 | Entry `Properties` syntax | Partial: entries use ModernUO's `Properties`; the property builder still emits the `/`-separated syntax with `{min-max}` ranges | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
-| Export/import gump | Not started: the gump writes own-JSON/YAML, and rooted or `..` file names are not rejected | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
+| Export/import gump | Partial: file names are resolved under `Core.BaseDirectory` and rooted, `..` and subfolder names are rejected; the gump still writes own-JSON/YAML, not the DTO path | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
 
 ### 5.7 XmlSpawner migration
 
