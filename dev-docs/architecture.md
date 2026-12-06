@@ -488,7 +488,7 @@ spawner, its spawns, the trigger mobile or an object the script already holds.
 | Function | Semantics |
 |---|---|
 | `cancel()` | Before-spawn only: veto this cycle |
-| `spawn([subgroup])`, `despawn([subgroup])` | This spawner spawns once or from a subgroup, or removes its spawns; immediate; `spawn` is a compile error in this spawner's own before/after-spawn |
+| `spawn([subgroup])`, `despawn([subgroup])` | This spawner spawns once or from a subgroup, or removes its spawns; immediate; `spawn()` without a subgroup is a compile error in this spawner's own before/after-spawn |
 | `goto(subgroup)`, `activate()`, `deactivate()` | Sequential-mode subgroup jump; `Running = true/false` |
 | `add`, `equip`, `give(mobile, type [, props])`, `take(mobile, itemType [, name [, amount]])` | Item create and consume; `props` use ModernUO `Name Value` syntax with quoted values split as `CommandSystem.Split` does; the type must be constructible at or below the script level |
 | `freeze(mobile, seconds)`, `delete(obj)` | Timed freeze; delete an item or non-player mobile (a script may not delete its own running spawner) |
