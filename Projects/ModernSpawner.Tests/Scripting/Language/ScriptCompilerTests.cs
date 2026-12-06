@@ -1,3 +1,4 @@
+using System;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Xunit;
@@ -140,5 +141,31 @@ public class ScriptCompilerTests
 
         frame.Reset();
         Assert.Null(frame.Script);
+    }
+    [Fact]
+    public void CompilerException_BecomesAnInvalidScript()
+    {
+        ScriptFunctions.Register(
+            new ScriptFunction(
+                "throwingValidatorForTests", 0, 0, true, ScriptKindMask.All, ScriptValueKind.Nil,
+                (_, _) => ScriptValue.Nil, (_, _) => throw new InvalidOperationException("boom")
+            )
+        );
+        try
+        {
+            var script = ScriptCompiler.Compile("throwingValidatorForTests()", ScriptKind.EntrySpawn);
+
+            Assert.False(script.IsValid);
+            var error = Assert.Single(script.Errors);
+            Assert.Equal("internal compiler error: InvalidOperationException: boom", error.Message);
+            Assert.Equal(0, error.Line);
+            Assert.Equal(0, error.Column);
+            Assert.Same(script, ScriptCompiler.Compile("throwingValidatorForTests()", ScriptKind.EntrySpawn));
+        }
+        finally
+        {
+            ScriptFunctions.UnregisterForTests("throwingValidatorForTests");
+            ScriptCompiler.ClearCache();
+        }
     }
 }

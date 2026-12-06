@@ -577,7 +577,7 @@ public sealed class ScriptPropertyPath
                 var isLeaf = i == properties.Length - 1;
                 var type = property.PropertyType;
 
-                if (type.IsByRef || type.IsPointer || type.IsByRefLike)
+                if (type.IsByRef || type.IsPointer || type.IsByRefLike || property.GetIndexParameters().Length > 0)
                 {
                     return $"'{property.Name}' cannot be used by scripts";
                 }

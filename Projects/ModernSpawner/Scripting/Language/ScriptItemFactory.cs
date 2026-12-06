@@ -37,7 +37,7 @@ public static class ScriptItemFactory
             return false;
         }
 
-        error = GetCreator(type).CheckLevel(level);
+        error = CheckCreatable(type, level);
         if (error != null)
         {
             type = null;
@@ -113,6 +113,9 @@ public static class ScriptItemFactory
         item = created;
         return true;
     }
+
+    /// <summary>Null when <paramref name="level" /> may create <paramref name="type" />; else why not.</summary>
+    internal static string CheckCreatable(Type type, AccessLevel level) => GetCreator(type).CheckLevel(level);
 
     private static Creator GetCreator(Type type)
     {
@@ -199,7 +202,7 @@ public static class ScriptItemFactory
 
         public static Creator Build(Type type)
         {
-            if (!typeof(Item).IsAssignableFrom(type) || type.IsAbstract)
+            if (!typeof(Item).IsAssignableFrom(type) || type.IsAbstract || type.ContainsGenericParameters)
             {
                 return new Creator { Type = type, Error = $"'{type.Name}' is not an item type" };
             }
@@ -213,6 +216,12 @@ public static class ScriptItemFactory
             // The attribute Attributes.IsConstructible reads, read the same way but once rather than per creation.
             var attributes = constructor.GetCustomAttributes(typeof(ConstructibleAttribute), false);
             var attribute = attributes.Length > 0 ? (ConstructibleAttribute)attributes[0] : null;
+
+            // Nothing may construct a type without [Constructible], so it is refused before anything is compiled.
+            if (attribute == null)
+            {
+                return new Creator { Type = type };
+            }
 
             var parameters = constructor.GetParameters();
             var arguments = new Expression[parameters.Length];
@@ -229,8 +238,8 @@ public static class ScriptItemFactory
             {
                 Type = type,
                 Create = create,
-                IsConstructible = attribute != null,
-                ConstructibleLevel = attribute?.AccessLevel ?? AccessLevel.Owner
+                IsConstructible = true,
+                ConstructibleLevel = attribute.AccessLevel
             };
         }
 

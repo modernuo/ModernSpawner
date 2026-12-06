@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
+using Server.Logging;
 
 namespace Server.Engines.ModernSpawner.Scripting.Language;
 
@@ -11,6 +13,8 @@ namespace Server.Engines.ModernSpawner.Scripting.Language;
 /// </summary>
 public static class ScriptCompiler
 {
+    private static readonly ILogger Logger = LogFactory.GetLogger(typeof(ScriptCompiler));
+
     private static readonly Dictionary<(ScriptKind Kind, string BehaviorName, string Source), CompiledScript> _cache =
         new();
 
@@ -27,7 +31,26 @@ public static class ScriptCompiler
         }
 
         ref var compiled = ref CollectionsMarshal.GetValueRefOrAddDefault(_cache, (kind, behaviorName, source), out _);
-        return compiled ??= CompileUncached(source, kind, behaviorName);
+        return compiled ??= CompileGuarded(source, kind, behaviorName);
+    }
+
+    /// <summary>
+    /// The backstop: an exception from the compiler is a compiler bug, never the script's, so it becomes an
+    /// invalid script carrying one error at 0:0 and is logged. The result is cached, so it is logged once.
+    /// </summary>
+    private static CompiledScript CompileGuarded(string source, ScriptKind kind, string behaviorName)
+    {
+        try
+        {
+            return CompileUncached(source, kind, behaviorName);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Internal compiler error compiling a {Kind} script: {Source}", kind, source);
+            return CompiledScript.Failed(
+                source, kind, behaviorName, [new ScriptError($"internal compiler error: {e.GetType().Name}: {e.Message}", 0, 0)]
+            );
+        }
     }
 
     /// <summary>Empties the compile cache.</summary>

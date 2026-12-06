@@ -574,4 +574,62 @@ public sealed class ScriptAccessTests : IDisposable
             rat.Delete();
         }
     }
+    [Fact]
+    public void IndexerPath_IsRejected_NotThrown()
+    {
+        var item = new IndexedTestItem();
+        try
+        {
+            var read = Assert.Throws<ScriptRuntimeError>(
+                () => Execute(CompileValid("local v = target.Item"), null, null, item)
+            );
+            Assert.Contains("cannot be used by scripts", read.Reason);
+
+            var write = Assert.Throws<ScriptRuntimeError>(() => Execute(CompileValid("target.Item = 1"), null, null, item));
+            Assert.Contains("cannot be used by scripts", write.Reason);
+        }
+        finally
+        {
+            item.Delete();
+        }
+    }
+
+    [Fact]
+    public void OpenGenericItemType_IsNotCreatable()
+    {
+        var error = ScriptItemFactory.CheckCreatable(typeof(GenericTestItem<>), AccessLevel.Owner);
+
+        Assert.Contains("is not an item type", error);
+    }
+
+    [Fact]
+    public void UnconstructibleItemType_IsRefused_BeforeAnyCompile()
+    {
+        Assert.Contains("not constructible", ScriptItemFactory.CheckCreatable(typeof(UnmarkedTestItem), AccessLevel.Owner));
+    }
+}
+
+/// <summary>An item whose only script-visible member is an indexer (final review I2).</summary>
+public class IndexedTestItem : Item
+{
+    [CommandProperty(AccessLevel.GameMaster)]
+    public int this[int index]
+    {
+        get => index;
+        set { }
+    }
+}
+
+/// <summary>An open generic item type (final review I2).</summary>
+public class GenericTestItem<T> : Item
+{
+    [Constructible]
+    public GenericTestItem()
+    {
+    }
+}
+
+/// <summary>An item whose constructor carries no [Constructible].</summary>
+public class UnmarkedTestItem : Item
+{
 }
