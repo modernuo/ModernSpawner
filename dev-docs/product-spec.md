@@ -143,7 +143,7 @@ Players never interact with it directly; they experience its output.
 | Own JSON (`modernspawner/v1/spawner.json`) | Not started: still used by the commands and the file manager | Removed |
 | YAML script format | Done (Removed): scripts are strings in the DTO | Removed; scripts are strings in the DTO |
 | Entry `Properties` syntax | Partial: entries use ModernUO's `Properties`; the property builder still emits the `/`-separated syntax with `{min-max}` ranges | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
-| Export/import gump | Partial: file names are resolved under `Core.BaseDirectory` and rooted, `..` and subfolder names are rejected; the gump still writes own-JSON/YAML, not the DTO path | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
+| Export/import gump | Partial: file names are resolved under `Core.BaseDirectory` and rooted, `..` and subfolder names are rejected; the gump still writes own JSON, not the DTO path | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
 
 ### 5.7 XmlSpawner migration
 

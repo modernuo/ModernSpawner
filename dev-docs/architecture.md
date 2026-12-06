@@ -36,14 +36,16 @@ Everything runs on the game loop. There are no threads, locks or `Task.Run` anyw
 
 ### 2.1 Core (`Core/`)
 
-`ModernSpawner` derives from `Spawner` and adds 22 serialized fields (v0, orders 0–21): `_spawnEntries`
+`ModernSpawner` derives from `Spawner` and adds 27 serialized fields (v0, orders 0–26): `_spawnEntries`
 (`List<ModernSpawnerEntry>`, field 0), four script source strings (1–4), three positioning flags (5–7), the
 trigger definition list and the `TriggerActivated` flag (8–9), `_notes` (10), five fields of cycle-mode
 state (11–15), and the D2 trigger runtime — the pending-cycle queue (16), `MaxPendingCycles` (17), the
-refractory range and its absolute deadline (18–20) and the per-definition state list (21).
-`ModernSpawnerEntry` derives from `SpawnerEntry` and adds 12 extra fields (0–11): scripts, delays,
-positioning rule, group, LOS, area offset, range, loot template, subgroup and `NextEligible` — the six
-`SpawnerEntry` fields and the `Disabled` flag come from the base class.
+refractory range and its absolute deadline (18–20) and the per-definition state list (21) — then the
+last sequence advance (22) and the last editor of each of the four hook scripts (23–26).
+`ModernSpawnerEntry` derives from `SpawnerEntry` and adds 14 extra fields (0–13): scripts, delays,
+positioning rule, group, LOS, area offset, range, loot template, subgroup, `NextEligible` and the last
+editor of each of its two scripts (12–13) — the six `SpawnerEntry` fields and the `Disabled` flag come from
+the base class.
 
 **Entry ownership.** `ModernSpawner` owns `_spawnEntries` and implements the base contract over it:
 `Entries` and `EntrySpan` (via `ReadOnlySpan<SpawnerEntry>.CastUp`) expose it to `Spawner`/`BaseSpawner`,
@@ -181,13 +183,15 @@ an opt-in, zero-alloc counter set with seven `[ModernSpawnerPerf*` commands.
 - **Hot paths.** `OnTick`→`Spawn()`, `OnMovement` (every step of every mobile within 24 tiles of a spawner
   with proximity triggers), `OnSpeech`, and script execution per spawn. The closure and temp-entry
   allocations the dual-list design forced on the spawn path are gone: entry selection is plain `for` loops
-  over `_spawnEntries` and the base `Spawn(entry, out flags)` is handed the real entry. What still
-  allocates per event: `TriggerContext` is a `readonly record struct` passed `in`, so proximity, speech,
-  kill and skill dispatch allocate nothing, and the skill candidate list carries each spawner's
-  `TriggerSet` so an attempt costs one dictionary lookup for the map and none per candidate. Script execution allocates nothing: a `when:` or spawn script runs on a pooled frame, and a test
-  proves it (zero bytes per run). The known gap is property writes of enum and decimal values, which
-  still box on the write path; numeric and boolean writes do not. Trigger definition strings are `Split` only in `Parse`, once at
-  activation, never per event; `when:` scripts are compiled there too.
+  over `_spawnEntries` and the base `Spawn(entry, out flags)` is handed the real entry. `TriggerContext`
+  is a `readonly record struct` passed `in`, so proximity, speech, kill and skill dispatch allocate
+  nothing, and the skill candidate list carries each spawner's `TriggerSet` so an attempt costs one
+  dictionary lookup for the map and none per candidate.
+- **Script execution** allocates nothing: a `when:` or spawn script runs on a pooled frame, and a test
+  proves it (zero bytes per run). The known gap is property writes of enum and decimal values, which still
+  box on the write path; numeric and boolean writes do not.
+- **Trigger definition strings** are `Split` only in `Parse`, once at activation, never per event; `when:`
+  scripts are compiled there too.
 
 ## 4. Target: entry ownership (D1)
 
