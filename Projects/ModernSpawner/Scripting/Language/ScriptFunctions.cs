@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
 using Server.Items;
 
@@ -16,9 +15,6 @@ public static class ScriptFunctions
     private const int DefaultNearbyRange = 20;
 
     private static readonly Dictionary<string, ScriptFunction> _functions = CreateBuiltIns();
-
-    // Item type names resolved by hasItem and carries, misses included, so a lookup searches assemblies once.
-    private static readonly Dictionary<string, Type> _typeCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Finds a function by its exact name. For compile time only; run time holds bound functions.</summary>
     public static bool TryGet(string name, out ScriptFunction fn) => _functions.TryGetValue(name, out fn);
@@ -325,39 +321,8 @@ public static class ScriptFunctions
         ScriptValue.FromObject(TimeSpan.FromSeconds(args[0].EvaluateNumber(frame)));
 
     /// <summary>
-    /// Finds an item or mobile type by name, trying the Server, Server.Items and Server.Mobiles namespaces and
-    /// then every loaded assembly. Results, misses included, are cached.
+    /// Finds a type by its simple name, ignoring case, as XmlSpawner matched type names: ModernUO's hashed type
+    /// cache, so a lookup neither scans assemblies nor allocates.
     /// </summary>
-    private static Type FindType(string typeName)
-    {
-        if (_typeCache.TryGetValue(typeName, out var cached))
-        {
-            return cached;
-        }
-
-        var type = FindTypeIn(null, typeName);
-        if (type == null)
-        {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                type = FindTypeIn(assembly, typeName);
-                if (type != null)
-                {
-                    break;
-                }
-            }
-        }
-
-        _typeCache[typeName] = type;
-        return type;
-    }
-
-    private static Type FindTypeIn(Assembly assembly, string typeName) =>
-        GetType(assembly, $"Server.{typeName}") ??
-        GetType(assembly, $"Server.Items.{typeName}") ??
-        GetType(assembly, $"Server.Mobiles.{typeName}") ??
-        GetType(assembly, typeName);
-
-    private static Type GetType(Assembly assembly, string fullName) =>
-        assembly == null ? Type.GetType(fullName) : assembly.GetType(fullName);
+    private static Type FindType(string typeName) => AssemblyHandler.FindTypeByName(typeName);
 }
