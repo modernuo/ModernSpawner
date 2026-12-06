@@ -83,6 +83,15 @@
       "ruleArguments": [
         ""
       ]
+    },
+    {
+      "name": "NextEligible",
+      "type": "System.DateTime",
+      "usesSaveFlag": true,
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
     }
   ]
 }

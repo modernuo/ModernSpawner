@@ -69,25 +69,17 @@
       ]
     },
     {
-      "name": "TriggerDefinitions",
-      "type": "System.Collections.Generic.List\u003Cstring\u003E",
+      "name": "TriggerDefs",
+      "type": "System.Collections.Generic.List\u003CServer.Engines.ModernSpawner.Triggers.TriggerDefinition\u003E",
       "rule": "ListMigrationRule",
       "ruleArguments": [
-        "string",
-        "PrimitiveTypeMigrationRule",
-        ""
+        "Server.Engines.ModernSpawner.Triggers.TriggerDefinition",
+        "RawSerializableMigrationRule",
+        "DeserializationRequiresParent"
       ]
     },
     {
       "name": "TriggerActivated",
-      "type": "bool",
-      "rule": "PrimitiveTypeMigrationRule",
-      "ruleArguments": [
-        ""
-      ]
-    },
-    {
-      "name": "Triggered",
       "type": "bool",
       "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
@@ -131,6 +123,62 @@
     {
       "name": "HoldSequence",
       "type": "bool",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "PendingSlots",
+      "type": "System.Collections.Generic.List\u003CServer.Engines.ModernSpawner.Triggers.PendingCycle\u003E",
+      "rule": "ListMigrationRule",
+      "ruleArguments": [
+        "Server.Engines.ModernSpawner.Triggers.PendingCycle",
+        "RawSerializableMigrationRule",
+        "DeserializationRequiresParent"
+      ]
+    },
+    {
+      "name": "MaxPendingCycles",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "RefractoryMin",
+      "type": "System.TimeSpan",
+      "rule": "PrimitiveTypeMigrationRule"
+    },
+    {
+      "name": "RefractoryMax",
+      "type": "System.TimeSpan",
+      "rule": "PrimitiveTypeMigrationRule"
+    },
+    {
+      "name": "RefractoryUntil",
+      "type": "System.DateTime",
+      "usesSaveFlag": true,
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "TriggerStateList",
+      "type": "System.Collections.Generic.List\u003CServer.Engines.ModernSpawner.Triggers.TriggerRuntimeState\u003E",
+      "rule": "ListMigrationRule",
+      "ruleArguments": [
+        "Server.Engines.ModernSpawner.Triggers.TriggerRuntimeState",
+        "RawSerializableMigrationRule",
+        "DeserializationRequiresParent"
+      ]
+    },
+    {
+      "name": "LastSequenceAdvance",
+      "type": "System.DateTime",
+      "usesSaveFlag": true,
       "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
         ""

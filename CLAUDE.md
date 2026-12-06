@@ -57,9 +57,11 @@ All ModernUO rules apply verbatim. Read and follow the **Code Audit Rules** in `
 `.cs` edit under `Projects/`. The ones that bite most often here:
 
 - Single-threaded game loop: no threads, locks, or `Task.Run` touching game state (`ModernUO/dev-docs/threading-model.md`).
-- Serialization: `[SerializationGenerator]` partial classes, `MigrateFrom` on version bumps, never edit legacy
-  `Deserialize` (`ModernUO/dev-docs/serialization.md`). Version bumps need a schema JSON in `Projects/ModernSpawner/Migrations/`
-  produced by `dotnet tool run ModernUOSchemaGenerator -- ModernSpawner.slnx`.
+- Serialization: `[SerializationGenerator]` partial classes (`ModernUO/dev-docs/serialization.md`). ModernSpawner is
+  **unreleased**: its own types stay at version 0 and are edited in place: no version bumps, no `MigrateFrom`, no
+  migration tests. After any field change, regenerate the v0 schema JSON in `Projects/ModernSpawner/Migrations/`
+  with `dotnet tool run ModernUOSchemaGenerator -- ModernSpawner.slnx`. The ModernUO bump-and-migrate rule applies
+  from the first release on.
 - No gump may render empty; validate before constructing (`ModernUO/dev-docs/gump-system.md`).
 - Hot paths: no LINQ tier 3, no reflection, no `StringBuilder`, no `new List<T>` — use compiled expression
   accessors (`PropertyAccessorCache`), `ValueStringBuilder`, `PooledRefList<T>`, `STArrayPool<T>`.
