@@ -47,6 +47,11 @@ public enum GauntletStage
 /// stage is left, so the chain never hangs. A boss spawner that is gone, or that spawns nothing, is skipped.
 /// </para>
 /// <para>
+/// Detaching mid-run cancels the run but leaves the wave creatures alive; the next attach clears them. Stopping
+/// the controller does not stop a run: waves are filled by hand with <see cref="ModernSpawner.FillSubgroup" />,
+/// which does not depend on the spawner's timer.
+/// </para>
+/// <para>
 /// Scripts compiled for this behaviour can call <c>startGauntlet()</c> (starts a run from Idle; true if it
 /// started), <c>gauntletWave()</c> (the current wave, 1..N, or 0 outside the waves) and <c>gauntletStage()</c>
 /// (<c>"idle"</c>, <c>"wave"</c>, <c>"boss"</c> or <c>"cooldown"</c>).
@@ -77,6 +82,9 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
     // The current wave is cleared and the wave-delay timer is running.
     private bool _waveCleared;
 
+    // A wave is being filled: a death during the fill (a spawn script, say) cannot clear a wave still being placed.
+    private bool _filling;
+
     // One timer at a time: the stall check while a stage is live, otherwise the delay to the next stage.
     private TimerExecutionToken _timer;
 
@@ -86,6 +94,9 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
     public int Wave { get; private set; }
 
     public int Waves => _waves;
+
+    /// <summary>How many boss spawners were found on attach.</summary>
+    public int BossCount => _bosses.Length;
 
     public override bool TryConfigure(BehaviorSettings settings, out string error)
     {
@@ -108,7 +119,7 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
         }
 
         Serial[] bosses = [];
-        if (settings.TryGetString("bosses", out _) && !TryGetBosses(settings, out bosses, out error))
+        if (settings.TryGetString("bosses", out _) && !TryGetBosses(settings, Spawner, out bosses, out error))
         {
             return false;
         }
@@ -129,8 +140,9 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
 
         for (var i = 0; i < serials.Length; i++)
         {
-            // A boss deleted since the settings were checked, or before a restart, is dropped, not fatal.
-            if (World.FindItem(serials[i]) is ModernSpawner { Deleted: false } boss)
+            // A boss deleted since the settings were checked, or before a restart, is dropped, not fatal. The
+            // controller itself is refused by TryConfigure; it is dropped here too in case it was not set then.
+            if (World.FindItem(serials[i]) is ModernSpawner { Deleted: false } boss && boss != Spawner)
             {
                 boss.SpawnedDeath += OnBossDeath;
                 bosses[count++] = boss;
@@ -138,7 +150,7 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
             else
             {
                 Logger.Warning(
-                    "Gauntlet on spawner {Serial} dropped boss {Boss}: it is missing or not a spawner",
+                    "Gauntlet on spawner {Serial} dropped boss {Boss}: it is missing, not a spawner or the controller",
                     Spawner.Serial,
                     serials[i]
                 );
@@ -168,7 +180,8 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
 
     public override void OnSpawnedDeath(ModernSpawnerEntry entry, ISpawnable spawned, Mobile killer)
     {
-        if (Stage == GauntletStage.Wave && !_waveCleared && entry.Subgroup == Wave && !AnyWaveAlive(spawned))
+        if (Stage == GauntletStage.Wave && !_waveCleared && !_filling && entry.Subgroup == Wave
+            && !AnyWaveAlive(spawned))
         {
             ClearWave();
         }
@@ -212,9 +225,19 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
         Wave = wave;
         _waveCleared = false;
 
-        Spawner.FillSubgroup(wave);
+        _filling = true;
+        try
+        {
+            Spawner.FillSubgroup(wave);
+        }
+        finally
+        {
+            _filling = false;
+        }
 
-        // A wave that placed nothing (every entry disabled or failing) is cleared at once rather than waited on.
+        // Judged once the fill is done: a wave that placed nothing (every entry disabled or failing), or whose
+        // creatures all died while it was placed, is cleared at once rather than waited on. A detach or a new
+        // stage during the fill has already taken over.
         if (Stage == GauntletStage.Wave && Wave == wave && !_waveCleared)
         {
             if (AnyWaveAlive(null))
@@ -264,6 +287,12 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
             Wave = 0;
             _bossIndex = i;
             boss.Spawn();
+
+            // A spawn script or a death during the spawn may have moved the run on, or a detach ended it.
+            if (Stage != GauntletStage.Boss || _bossIndex != i)
+            {
+                return;
+            }
 
             if (AnyBossAlive(boss, null))
             {
@@ -395,7 +424,9 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
         return false;
     }
 
-    private static bool TryGetBosses(BehaviorSettings settings, out Serial[] bosses, out string error)
+    private static bool TryGetBosses(
+        BehaviorSettings settings, ModernSpawner controller, out Serial[] bosses, out string error
+    )
     {
         if (!settings.TryGetSerials("bosses", out bosses))
         {
@@ -418,6 +449,12 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
             if (!serial.IsItem || World.FindItem(serial) is { } item && item is not ModernSpawner)
             {
                 error = $"bosses: {serial} is not a spawner";
+                return false;
+            }
+
+            if (controller != null && serial == controller.Serial)
+            {
+                error = $"bosses: {serial} is the gauntlet's own spawner";
                 return false;
             }
 

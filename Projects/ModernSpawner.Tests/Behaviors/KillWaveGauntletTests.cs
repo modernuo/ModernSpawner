@@ -159,6 +159,16 @@ public sealed class KillWaveGauntletTests : IDisposable
         creature.Corpse?.Delete();
     }
 
+    /// <summary>An item serial nothing holds: one the world handed out and that was freed again.</summary>
+    private static Serial UnusedItemSerial()
+    {
+        var item = new Item(0x1F14);
+        var serial = item.Serial;
+        item.Delete();
+        Assert.Null(World.FindItem(serial));
+        return serial;
+    }
+
     private static bool Evaluate(ModernSpawner spawner, string condition) =>
         ScriptRunner.EvaluateCondition(
             ScriptCompiler.Compile(condition, ScriptKind.EntryCondition, "KillWaveGauntlet"), spawner, null, null
@@ -202,7 +212,17 @@ public sealed class KillWaveGauntletTests : IDisposable
         Assert.False(spawner.TrySetBehavior("KillWaveGauntlet", "waves 1 waveDelay soon", _gm, out error));
         Assert.Equal("waveDelay must be a number of seconds", error);
 
+        Assert.False(spawner.TrySetBehavior("KillWaveGauntlet", $"waves 1 bosses {spawner.Serial}", _gm, out error));
+        Assert.Equal($"bosses: {spawner.Serial} is the gauntlet's own spawner", error);
+
         Assert.True(spawner.TrySetBehavior("KillWaveGauntlet", Settings(1, eleven[..10]), _gm, out error), error);
+        Assert.Equal(10, Assert.IsType<KillWaveGauntlet>(spawner.Behavior).BossCount);
+
+        // A serial that names nothing (a boss deleted before a restart) is accepted and dropped on attach.
+        var missing = UnusedItemSerial();
+        Assert.True(spawner.TrySetBehavior("KillWaveGauntlet", $"waves 1 bosses {missing},{boss.Serial}", _gm, out error), error);
+        Assert.Equal(1, Assert.IsType<KillWaveGauntlet>(spawner.Behavior).BossCount);
+        Assert.Equal(1, boss.SpawnedDeathSubscriberCount);
     }
 
     [Fact]
@@ -338,6 +358,51 @@ public sealed class KillWaveGauntletTests : IDisposable
     }
 
     [Fact]
+    public void Gauntlet_WaveThatPlacesNothing_ClearsAtOnce()
+    {
+        var spawner = PlaceController();
+        spawner.ModernEntries[0].Disabled = true;
+        var gauntlet = Attach(spawner, Settings(2));
+
+        Assert.True(gauntlet.Start());
+
+        Assert.Equal(1, gauntlet.Wave);
+        Assert.Empty(Alive(spawner, 1));
+        TimerWheelScope.Advance(WaveDelay);
+
+        Assert.Equal(2, gauntlet.Wave);
+        Assert.Single(Alive(spawner, 2));
+    }
+
+    [Fact]
+    public void Gauntlet_ControllerDeletedMidRun_TearsDown()
+    {
+        var spawner = PlaceController();
+        var boss = PlaceBoss();
+        var gauntlet = Attach(spawner, Settings(1, boss));
+
+        Trigger(spawner);
+        Assert.Equal(1, boss.SpawnedDeathSubscriberCount);
+
+        // The wave is cleared, so the delay to the boss is pending when the controller goes.
+        foreach (var rabbit in Alive(spawner, 1))
+        {
+            Kill(rabbit);
+        }
+
+        spawner.Delete();
+
+        Assert.Equal(GauntletStage.Idle, gauntlet.Stage);
+        Assert.Equal(0, boss.SpawnedDeathSubscriberCount);
+
+        // Neither the stall check nor a wave delay outlives the controller.
+        TimerWheelScope.Advance(KillWaveGauntlet.StallCheckInterval + WaveDelay);
+        TimerWheelScope.Advance(KillWaveGauntlet.StallCheckInterval + WaveDelay);
+        Assert.Equal(GauntletStage.Idle, gauntlet.Stage);
+        Assert.Empty(boss.Spawned);
+    }
+
+    [Fact]
     public void Gauntlet_TriggerWhileRunning_Ignored()
     {
         var spawner = PlaceController();
@@ -412,7 +477,7 @@ public sealed class KillWaveGauntletTests : IDisposable
 
         // The world reads the controller before its bosses exist; they attach only once loading is done.
         Assert.True(spawner.TrySetBehavior(null, null, _gm, out var error), error);
-        var loaded = new ModernSpawner((Serial)0x40004261u);
+        var loaded = new ModernSpawner(UnusedItemSerial());
         _spawners.Add(loaded);
         loaded.Deserialize(new BufferReader(bytes));
         Assert.Null(loaded.Behavior);
