@@ -166,6 +166,30 @@ public sealed class XmlSpawnTranslatorObjectTests : IDisposable
     }
 
     [Fact]
+    public void Inc_inside_an_item_group_is_untranslated_and_siblings_survive()
+    {
+        // A local's properties cannot be read, so INC has nothing to add to.
+        var t = Translate("Orc/Hue/RND,1,3/ADD/<Katana/Hue/INC,5/Name/RNDLIST,a,b>/DELETE");
+
+        Assert.Equal(
+            "target.Hue = random(1, 3)\nlocal i1 = add(target, \"Katana\")\n" +
+            "setOn(i1, \"Name\", randomFrom(\"a\", \"b\"))\ndelete(target)",
+            t.SpawnScript
+        );
+        Assert.Equal([new XmlUntranslated("Hue/INC,5", "INC inside an item group not translated")], t.Untranslated);
+    }
+
+    [Fact]
+    public void Literal_ending_in_a_backslash_is_untranslated()
+    {
+        var t = Translate("Orc/Hue/3/Name/@a b\\");
+
+        Assert.Equal("Hue 3", t.Properties);
+        var piece = Assert.Single(t.Untranslated);
+        Assert.Equal("Name/@a b\\", piece.Original);
+    }
+
+    [Fact]
     public void Substitution_in_constructor_arguments_is_untranslated()
     {
         var t = Translate("Orc,{RND,4,8},{RND,1,5}/Hue/3");

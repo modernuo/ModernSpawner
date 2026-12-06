@@ -57,7 +57,7 @@ public static class XmlSpawnTranslator
     private static readonly HashSet<string> _untranslatedModifiers =
     [
         "BCAST", "KILL", "POISON", "DAMAGE", "UNEQUIP", "MUSIC", "MEFFECT", "BOLTEFFECT", "PEFFECT", "ANIMATE",
-        "OFFSET", "ASCIIMSG", "SENDASCIIMSG", "SAY", "SPEECH", "GIVE", "TAKE", "*MSG"
+        "OFFSET", "ASCIIMSG", "SENDASCIIMSG", "SAY", "SPEECH", "GIVE", "TAKE"
     ];
 
     private static readonly HashSet<string> _untranslatedValueKeywords =
@@ -132,6 +132,10 @@ public static class XmlSpawnTranslator
             return null;
         }
 
+        // The originals belong to this script only; the next script starts its own list.
+        var originals = string.Join("/", state.ScriptedOriginals);
+        state.ScriptedOriginals.Clear();
+
         var script = string.Join("\n", lines);
         var compiled = ScriptCompiler.Compile(script, kind);
         if (compiled.IsValid)
@@ -139,7 +143,7 @@ public static class XmlSpawnTranslator
             return script;
         }
 
-        state.Untranslate(string.Join("/", state.ScriptedOriginals), $"does not compile: {compiled.Errors[0].Message}");
+        state.Untranslate(originals, $"does not compile: {compiled.Errors[0].Message}");
         return null;
     }
 
@@ -461,7 +465,8 @@ public static class XmlSpawnTranslator
         }
         else
         {
-            var read = $"{target.Root}.{m.Name}";
+            // A local's properties cannot be read (only roots have properties), so setOn chains get no read.
+            var read = target.AssignWithSetOn ? null : $"{target.Root}.{m.Name}";
             if (!TryTextExpression(value, true, read, out expression, out var reason))
             {
                 state.Untranslate(m.Raw, reason);
@@ -477,6 +482,13 @@ public static class XmlSpawnTranslator
                 if (value.Contains('"', StringComparison.Ordinal))
                 {
                     state.Untranslate(m.Raw, "value with a double quote not translated");
+                    return;
+                }
+
+                // CommandSystem.Split reads a backslash before the closing quote as an escaped quote.
+                if (value.EndsWith('\\', StringComparison.Ordinal) &&value.Contains(' ', StringComparison.Ordinal))
+                {
+                    state.Untranslate(m.Raw, "quoted value ending in a backslash not translated");
                     return;
                 }
 
@@ -623,7 +635,8 @@ public static class XmlSpawnTranslator
                 {
                     if (read == null)
                     {
-                        break;
+                        reason = "INC inside an item group not translated";
+                        return KeywordResult.Untranslated;
                     }
 
                     if (args.Length == 2 && TryNumber(args[1], out var step))
