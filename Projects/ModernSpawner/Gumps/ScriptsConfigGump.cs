@@ -1,3 +1,4 @@
+using System;
 using Server.Gumps;
 using Server.Network;
 
@@ -131,7 +132,13 @@ public class ScriptsConfigGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                SaveScripts(from, info);
+                if (!SaveScripts(from, info))
+                {
+                    // Refused: the errors are reported; stay here so the editor can fix the field.
+                    from.SendGump(new ScriptsConfigGump(_spawner));
+                    return;
+                }
+
                 from.SendMessage("Script configuration saved.");
                 from.SendGump(new SpawnerSettingsGump(_spawner));
                 return;
@@ -165,28 +172,21 @@ public class ScriptsConfigGump : DynamicGump
         from.SendGump(new ScriptsConfigGump(_spawner));
     }
 
-    // Task 10 reports refused saves to the editor; until then a refused save keeps the old source.
-    private void SaveScripts(Mobile from, RelayInfo info)
+    /// <summary>Saves each changed field; reports the first error of each refused hook. True when nothing was refused.</summary>
+    internal bool SaveScripts(Mobile from, in RelayInfo info, Action<string> report = null)
     {
-        SaveScript(from, SpawnerScriptHook.Activate, info.GetTextEntry(TextId_OnActivate));
-        SaveScript(from, SpawnerScriptHook.Deactivate, info.GetTextEntry(TextId_OnDeactivate));
-        SaveScript(from, SpawnerScriptHook.BeforeSpawn, info.GetTextEntry(TextId_OnBeforeSpawn));
-        SaveScript(from, SpawnerScriptHook.AfterSpawn, info.GetTextEntry(TextId_OnAfterSpawn));
-    }
-
-    private void SaveScript(Mobile from, SpawnerScriptHook hook, string text)
-    {
-        if (text == null)
-        {
-            return;
-        }
-
-        var source = text.Trim();
-        if (source == (_spawner.GetScriptSource(hook) ?? ""))
-        {
-            return;
-        }
-
-        _spawner.TrySetScript(hook, source, from, out _);
+        var saved = ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.Activate, "OnActivate", info.GetTextEntry(TextId_OnActivate), from, report
+        );
+        saved &= ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.Deactivate, "OnDeactivate", info.GetTextEntry(TextId_OnDeactivate), from, report
+        );
+        saved &= ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.BeforeSpawn, "OnBeforeSpawn", info.GetTextEntry(TextId_OnBeforeSpawn), from, report
+        );
+        saved &= ScriptGumpSave.SaveSpawner(
+            _spawner, SpawnerScriptHook.AfterSpawn, "OnAfterSpawn", info.GetTextEntry(TextId_OnAfterSpawn), from, report
+        );
+        return saved;
     }
 }

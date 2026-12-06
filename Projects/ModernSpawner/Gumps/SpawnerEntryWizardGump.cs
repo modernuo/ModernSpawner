@@ -151,7 +151,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         y += 20;
         builder.AddImageTiled(20, y, Width - 40, 35, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 33, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 31, 0, TextId_OnSpawnScript, _entry.OnSpawnScript ?? "");
+        builder.AddTextEntry(24, y + 1, Width - 48, 31, 0, TextId_OnSpawnScript, _entry.GetScriptSource(EntryScriptHook.Spawn) ?? "");
         y += 42;
 
         // OnDespawn Script
@@ -159,7 +159,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         y += 20;
         builder.AddImageTiled(20, y, Width - 40, 35, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 33, 0xBBC);
-        builder.AddTextEntry(24, y + 1, Width - 48, 31, 0, TextId_OnDespawnScript, _entry.OnDespawnScript ?? "");
+        builder.AddTextEntry(24, y + 1, Width - 48, 31, 0, TextId_OnDespawnScript, _entry.GetScriptSource(EntryScriptHook.Death) ?? "");
         y += 45;
 
         // --- Positioning Section ---
@@ -207,7 +207,13 @@ public class SpawnerEntryWizardGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                SaveEntry(info);
+                if (!SaveEntry(info, from))
+                {
+                    // Refused: the error is reported; stay here so the editor can fix the field.
+                    from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry));
+                    return;
+                }
+
                 from.SendMessage("Entry saved.");
                 from.SendGump(new ModernSpawnerGump(_spawner, _entry));
                 return;
@@ -219,12 +225,12 @@ public class SpawnerEntryWizardGump : DynamicGump
                 return;
 
             case ButtonId_PropertyBuilder:
-                SaveEntry(info);
+                SaveEntry(info, from);
                 from.SendGump(new PropertyBuilderGump(_spawner, _entry));
                 return;
 
             case ButtonId_ConditionBuilder:
-                SaveEntry(info);
+                SaveEntry(info, from);
                 from.SendGump(new ConditionBuilderGump(_spawner, _entry, ConditionBuilderTarget.Entry));
                 return;
 
@@ -252,8 +258,11 @@ public class SpawnerEntryWizardGump : DynamicGump
         from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry));
     }
 
-    private void SaveEntry(RelayInfo info)
+    /// <summary>Saves the fields; false when a script was refused (its error was reported).</summary>
+    internal bool SaveEntry(RelayInfo info, Mobile from, Action<string> report = null)
     {
+        var saved = true;
+
         // Type Name
         var typeEntry = info.GetTextEntry(TextId_TypeName);
         if (typeEntry != null)
@@ -291,21 +300,13 @@ public class SpawnerEntryWizardGump : DynamicGump
             _entry.Parameters = string.IsNullOrEmpty(parms) ? null : parms;
         }
 
-        // OnSpawn Script
-        var onSpawnEntry = info.GetTextEntry(TextId_OnSpawnScript);
-        if (onSpawnEntry != null)
-        {
-            var script = onSpawnEntry.Trim();
-            _entry.OnSpawnScript = string.IsNullOrEmpty(script) ? null : script;
-        }
-
-        // OnDespawn Script
-        var onDespawnEntry = info.GetTextEntry(TextId_OnDespawnScript);
-        if (onDespawnEntry != null)
-        {
-            var script = onDespawnEntry.Trim();
-            _entry.OnDespawnScript = string.IsNullOrEmpty(script) ? null : script;
-        }
+        // Scripts: saved through the checked setter; a refused one keeps the old source and is reported.
+        saved &= ScriptGumpSave.SaveEntry(
+            _entry, EntryScriptHook.Spawn, "OnSpawn", info.GetTextEntry(TextId_OnSpawnScript), from, report
+        );
+        saved &= ScriptGumpSave.SaveEntry(
+            _entry, EntryScriptHook.Death, "OnDespawn", info.GetTextEntry(TextId_OnDespawnScript), from, report
+        );
 
         // Positioning Rule
         var posRuleEntry = info.GetTextEntry(TextId_PositioningRule);
@@ -352,5 +353,7 @@ public class SpawnerEntryWizardGump : DynamicGump
                 _entry.MaxDelay = TimeSpan.FromMinutes(Math.Max(0, maxMins));
             }
         }
+
+        return saved;
     }
 }
