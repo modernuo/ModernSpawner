@@ -124,13 +124,18 @@ public partial class ModernSpawner
     }
 
     /// <summary>
-    /// Runs the before-spawn script for the cycle in flight. A cancel or a runtime failure vetoes the cycle, so
-    /// the gate fails closed (spec §6.2).
+    /// Runs the before-spawn script for the cycle in flight. A cancel, a runtime failure or a stored source that
+    /// does not compile vetoes the cycle, so the gate fails closed (spec §6.2, ruling R20). An empty source is
+    /// valid and never vetoes.
     /// </summary>
     /// <returns>True when the cycle must not run.</returns>
-    private bool BeforeSpawnVetoes() =>
-        ScriptRunner.Run(GetScript(SpawnerScriptHook.BeforeSpawn), this, null, null, _cycleTriggeringMobile)
-            is ScriptResult.Cancelled or ScriptResult.Failed;
+    private bool BeforeSpawnVetoes()
+    {
+        var script = GetScript(SpawnerScriptHook.BeforeSpawn);
+        return !script.IsValid ||
+               ScriptRunner.Run(script, this, null, null, _cycleTriggeringMobile)
+                   is ScriptResult.Cancelled or ScriptResult.Failed;
+    }
 
     /// <summary>Runs the after-spawn script for the cycle in flight.</summary>
     private void RunAfterSpawn() =>

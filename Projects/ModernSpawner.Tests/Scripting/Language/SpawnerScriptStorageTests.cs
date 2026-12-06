@@ -241,6 +241,27 @@ public sealed class SpawnerScriptStorageTests : IDisposable
     }
 
     [Fact]
+    public void BeforeSpawn_InvalidStoredScript_VetoesSpawn()
+    {
+        var spawner = Place("Rabbit");
+
+        // Ruling R20: a gate that does not compile fails closed, like a runtime failure.
+        spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, "spawner.Notes = ", null);
+        Assert.False(spawner.GetScript(SpawnerScriptHook.BeforeSpawn).IsValid);
+
+        spawner.Spawn();
+        Assert.Empty(spawner.Spawned);
+
+        spawner.Respawn();
+        Assert.Empty(spawner.Spawned);
+
+        // An empty source is valid and never vetoes.
+        spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, null, null);
+        spawner.Spawn();
+        Assert.Single(spawner.Spawned);
+    }
+
+    [Fact]
     public void Binary_RoundTrip_CarriesSourcesAndEditors()
     {
         var gm = NewStaff(AccessLevel.GameMaster, "saver");
