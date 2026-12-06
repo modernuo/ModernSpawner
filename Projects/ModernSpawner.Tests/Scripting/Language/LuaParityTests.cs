@@ -190,7 +190,9 @@ public sealed class LuaParityTests : IDisposable
         ["r = 1 2"],
         ["r = 'unterminated"],
         ["r = 0x"],
-        ["r = 1 = 2"]
+        ["r = 1 = 2"],
+        ["local x; return x = 1"],
+        ["return; r = 1"]
     ];
 
     [Theory]

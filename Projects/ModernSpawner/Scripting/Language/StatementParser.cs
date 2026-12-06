@@ -109,7 +109,7 @@ internal sealed class StatementParser : ExpressionParser
 
         if (Match(TokenType.Return))
         {
-            return Place(new ReturnStatement(), start);
+            return ParseReturn(start);
         }
 
         if (Check(TokenType.Identifier))
@@ -118,6 +118,21 @@ internal sealed class StatementParser : ExpressionParser
         }
 
         throw Error($"unexpected '{start.Lexeme}'");
+    }
+
+    /// <summary>
+    /// retstat := 'return' [';'], and, as in Lua, it must be the last statement of its block: what follows it
+    /// is 'end', 'else', 'elseif' or the end of input.
+    /// </summary>
+    private Statement ParseReturn(Token start)
+    {
+        Match(TokenType.Semicolon);
+        if (!IsAtEnd() && !Check(TokenType.End) && !Check(TokenType.Else) && !Check(TokenType.Elseif))
+        {
+            throw Error("'return' must be the last statement in its block");
+        }
+
+        return Place(new ReturnStatement(), start);
     }
 
     /// <summary>

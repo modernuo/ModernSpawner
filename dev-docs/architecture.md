@@ -447,7 +447,7 @@ root        := 'target' | 'trigMob' | 'spawner' | 'entry'
   a compile error; `--` and `--[[ ]]` are comments; there is no inline `if` expression.
 - Variables are `local`, scoped to one run. An undeclared name is a compile error.
 - Statements are separated by whitespace, newlines or an optional `;`. `\r\n` counts as one line break in
-  error positions. `return` ends the script.
+  error positions. `return` ends the script and, as in Lua, must be the last statement of its block.
 - Expressions nest at most 64 deep ("expression nested too deeply"), so a hostile source is a compile error,
   not a stack overflow.
 - Not in v1, but valid Lua and so addable later: loops, `function`, tables, `%`, `//`, `#`, multiple

@@ -180,6 +180,30 @@ public class StatementParserTests
         Assert.Equal(1.0, frame.Locals[0].Number);
     }
 
+    [Theory]
+    [InlineData("return\nlocal x = 1", 2, 1)]
+    [InlineData("local x = 1 return; x = 2", 1, 21)]
+    [InlineData("if true then return local y = 1 end", 1, 21)]
+    [InlineData("local x return x = 1", 1, 16)]
+    public void Return_FollowedByAStatement_IsError(string source, int line, int column)
+    {
+        var error = SingleError(source);
+
+        Assert.Equal("'return' must be the last statement in its block", error.Message);
+        Assert.Equal(line, error.Line);
+        Assert.Equal(column, error.Column);
+    }
+
+    [Theory]
+    [InlineData("return")]
+    [InlineData("return;")]
+    [InlineData("if true then return else return end")]
+    [InlineData("if true then return; elseif false then return end")]
+    public void Return_AsLastStatement_Parses(string source)
+    {
+        CompileValid(source);
+    }
+
     [Fact]
     public void Statements_AcceptSemicolonsAndNewlines()
     {
