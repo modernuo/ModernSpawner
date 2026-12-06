@@ -428,7 +428,7 @@ differences from the original plan noted inline.
 ## 6. One script language (D4)
 
 Tier 1, the language, is built (PR 1). Tier 2, behaviours, is planned and described last. The design is
-the D4 design.
+the D4 design. The author's guide, with examples, is `scripting.md`.
 
 ### 6.1 Grammar
 

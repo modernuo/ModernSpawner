@@ -135,5 +135,6 @@ mkdir -p .claude/skills/<name> && cp ModernUO/dev-docs/claude-skills/<name>.md .
 | `dev-docs/product-spec.md` | What ModernSpawner is for, who uses it, feature scope |
 | `dev-docs/architecture.md` | Subsystems, data flow, ModernUO integration points |
 | `dev-docs/xmlspawner-migration.md` | Requirements for importing XmlSpawner files |
+| `dev-docs/scripting.md` | Author's guide to the spawner script language |
 | `dev-docs/modernuo-prerequisites.md` | Engine changes needed upstream, with their PRs |
 | `docs/archive/` (gitignored) | Historical, untrusted |
