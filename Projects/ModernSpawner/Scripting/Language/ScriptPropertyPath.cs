@@ -58,7 +58,10 @@ public sealed class ScriptPropertyPath
         Line = line;
         Column = column;
 
-        CompileError = CheckDenyList(segments, access);
+        // Resolution splits Text on '.', so a segment that is empty or holds a '.' would make the segments
+        // checked here differ from those resolved; such a path is malformed, and the deny-list runs over exactly
+        // the segments resolution uses.
+        CompileError = CheckSegments(segments) ?? CheckDenyList(Text.Split('.'), access);
         if (isVisibleRoot)
         {
             CompileError ??= BindVisible(visibleRoot, out _fixed);
@@ -216,9 +219,20 @@ public sealed class ScriptPropertyPath
     public void Write(object root, in ScriptValue value)
     {
         var chain = Resolve(root);
-        if (chain.Setter == null)
+        if (chain.LeafSetter == null)
         {
             throw Error($"'{Display}' cannot be written");
+        }
+
+        if (!chain.OwnerGetter(root, out var owner))
+        {
+            throw NilIntermediate("write");
+        }
+
+        // Ruling R15: the object that owns the leaf may not outrank the script level.
+        if (ScriptAccessGuard.Outranks(owner))
+        {
+            throw Error(ScriptAccessGuard.OutranksMessage);
         }
 
         if (!ScriptConvert.TryConvert(value, chain.LeafType, out var converted, out var conversionError))
@@ -226,10 +240,7 @@ public sealed class ScriptPropertyPath
             throw Error($"cannot assign to '{Display}': {conversionError}");
         }
 
-        if (!chain.Setter(root, converted))
-        {
-            throw NilIntermediate("write");
-        }
+        chain.LeafSetter(owner, converted);
     }
 
     private double ReadNumber(Chain chain, object root)
@@ -361,6 +372,24 @@ public sealed class ScriptPropertyPath
         return null;
     }
 
+    private string CheckSegments(string[] segments)
+    {
+        if (segments.Length == 0)
+        {
+            return $"malformed property path after '{RootName}'";
+        }
+
+        foreach (var segment in segments)
+        {
+            if (string.IsNullOrEmpty(segment) || segment.Contains('.', StringComparison.Ordinal))
+            {
+                return $"malformed property path '{Display}'";
+            }
+        }
+
+        return null;
+    }
+
     private static string CheckDenyList(string[] segments, PropertyAccess access)
     {
         foreach (var segment in segments)
@@ -391,8 +420,6 @@ public sealed class ScriptPropertyPath
     /// <summary>Reads a chain's leaf; false when a link before the leaf is null.</summary>
     private delegate bool ChainGetter<T>(object root, out T value);
 
-    /// <summary>Writes a chain's leaf; false when a link before the leaf is null.</summary>
-    private delegate bool ChainSetter(object root, object value);
 
     /// <summary>A path resolved on one root type, compiled to typed delegates, or the reason it cannot be.</summary>
     private sealed class Chain
@@ -415,7 +442,11 @@ public sealed class ScriptPropertyPath
 
         public ChainGetter<object> ObjectGetter { get; private init; }
 
-        public ChainSetter Setter { get; private init; }
+        /// <summary>The object that owns the leaf (the root for a one-segment path); write chains only.</summary>
+        public ChainGetter<object> OwnerGetter { get; private init; }
+
+        /// <summary>Sets the leaf on its owner; write chains only.</summary>
+        public Action<object, object> LeafSetter { get; private init; }
 
         public Dictionary<long, object> EnumBoxes { get; private init; }
 
@@ -492,7 +523,8 @@ public sealed class ScriptPropertyPath
                 ObjectGetter = canRead
                     ? CompileGetter<object>(rootType, properties, leaf => Expression.Convert(leaf, typeof(object)))
                     : null,
-                Setter = (access & PropertyAccess.Write) != 0 ? CompileSetter(rootType, properties) : null,
+                OwnerGetter = (access & PropertyAccess.Write) != 0 ? CompileOwnerGetter(rootType, properties) : null,
+                LeafSetter = (access & PropertyAccess.Write) != 0 ? CompileLeafSetter(rootType, properties) : null,
                 EnumBoxes = kind == LeafKind.Enum ? new Dictionary<long, object>() : null
             };
         }
@@ -515,21 +547,36 @@ public sealed class ScriptPropertyPath
             return Expression.Lambda<ChainGetter<T>>(Expression.Block(typeof(bool), variables, body), root, result).Compile();
         }
 
-        private static ChainSetter CompileSetter(Type rootType, PropertyInfo[] properties)
+        private static ChainGetter<object> CompileOwnerGetter(Type rootType, PropertyInfo[] properties)
         {
             var root = Expression.Parameter(typeof(object), "root");
-            var value = Expression.Parameter(typeof(object), "value");
+            var result = Expression.Parameter(typeof(object).MakeByRefType(), "owner");
             var exit = Expression.Label(typeof(bool), "exit");
             var variables = new List<ParameterExpression>();
             var body = new List<Expression>();
 
-            var leaf = properties[^1];
             var owner = Navigate(Expression.Convert(root, rootType), properties, exit, variables, body);
 
-            body.Add(Expression.Assign(Expression.Property(owner, leaf), Expression.Convert(value, leaf.PropertyType)));
+            body.Add(Expression.Assign(result, Expression.Convert(owner, typeof(object))));
             body.Add(Expression.Label(exit, Expression.Constant(true)));
 
-            return Expression.Lambda<ChainSetter>(Expression.Block(typeof(bool), variables, body), root, value).Compile();
+            return Expression.Lambda<ChainGetter<object>>(Expression.Block(typeof(bool), variables, body), root, result)
+                .Compile();
+        }
+
+        private static Action<object, object> CompileLeafSetter(Type rootType, PropertyInfo[] properties)
+        {
+            var owner = Expression.Parameter(typeof(object), "owner");
+            var value = Expression.Parameter(typeof(object), "value");
+            var leaf = properties[^1];
+            var ownerType = properties.Length > 1 ? properties[^2].PropertyType : rootType;
+
+            var assign = Expression.Assign(
+                Expression.Property(Expression.Convert(owner, ownerType), leaf),
+                Expression.Convert(value, leaf.PropertyType)
+            );
+
+            return Expression.Lambda<Action<object, object>>(assign, owner, value).Compile();
         }
 
         /// <summary>

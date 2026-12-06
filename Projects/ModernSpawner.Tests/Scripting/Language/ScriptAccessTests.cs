@@ -1,6 +1,7 @@
 using System;
 using Server.Commands;
 using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Items;
 using Server.Mobiles;
 using Xunit;
 using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
@@ -45,10 +46,10 @@ public sealed class ScriptAccessTests : IDisposable
         return script.Errors[0];
     }
 
-    private void Execute(LanguageScript script, Mobile trigMob, ModernSpawnerEntry entry = null)
+    private void Execute(LanguageScript script, Mobile trigMob, ModernSpawnerEntry entry = null, IEntity target = null)
     {
         var frame = new ScriptFrame();
-        frame.Initialize(script, _spawner, entry, null, trigMob);
+        frame.Initialize(script, _spawner, entry, target, trigMob);
         script.Body.Execute(frame);
     }
 
@@ -214,6 +215,136 @@ public sealed class ScriptAccessTests : IDisposable
         finally
         {
             mobile.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData(PropertyAccess.Write, new[] { "Account.Banned" })]
+    [InlineData(PropertyAccess.Write, new[] { "Combatant.AccessLevel" })]
+    [InlineData(PropertyAccess.Read, new[] { "Account.Username" })]
+    [InlineData(PropertyAccess.Write, new[] { "", "Hue" })]
+    [InlineData(PropertyAccess.Read, new[] { "Hue", "" })]
+    [InlineData(PropertyAccess.Read, new[] { "Karma." })]
+    public void RuntimePath_DottedOrEmptySegment_IsRejected(PropertyAccess access, string[] segments)
+    {
+        // A setOn path built from a non-literal string must not slip a deny-listed name past the check by
+        // hiding it inside one segment: resolution splits on '.' again.
+        ModernSpawnerAccess.SetForTests(scriptLevel: AccessLevel.Owner);
+        var mobile = new PlayerMobile();
+        try
+        {
+            var path = ScriptPropertyPath.Create("trigMob", segments, access, 2, 5);
+            Assert.NotNull(path.CompileError);
+
+            var error = Assert.Throws<ScriptRuntimeError>(
+                () =>
+                {
+                    if ((access & PropertyAccess.Write) != 0)
+                    {
+                        path.Write(mobile, ScriptValue.From(1));
+                    }
+                    else
+                    {
+                        path.Read(mobile);
+                    }
+                }
+            );
+
+            Assert.Equal(2, error.Line);
+            Assert.Equal(5, error.Column);
+        }
+        finally
+        {
+            mobile.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_ToHigherPrivilegedMobile_IsDenied()
+    {
+        // Ruling R15: at the default GameMaster script level, an Administrator outranks the script.
+        var admin = new PlayerMobile { AccessLevel = AccessLevel.Administrator };
+        var player = new PlayerMobile();
+        try
+        {
+            var script = CompileValid("trigMob.Hidden = true");
+
+            var error = ExecuteFailing(script, admin);
+            Assert.Equal(ScriptAccessGuard.OutranksMessage, error.Reason);
+            Assert.False(admin.Hidden);
+
+            Execute(script, player);
+            Assert.True(player.Hidden);
+
+            // A read is not a write: reading an Administrator is still allowed.
+            Assert.True(When("trigMob.Hidden == false", admin));
+        }
+        finally
+        {
+            admin.Delete();
+            player.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_ToItemHeldByHigherPrivilegedMobile_IsDenied()
+    {
+        var admin = new PlayerMobile { AccessLevel = AccessLevel.Administrator };
+        var player = new PlayerMobile();
+        var adminPack = new Backpack();
+        var playerPack = new Backpack();
+        var adminItem = new Item(0xEED) { Hue = 3 };
+        var playerItem = new Item(0xEED) { Hue = 3 };
+        try
+        {
+            admin.AddItem(adminPack);
+            adminPack.DropItem(adminItem);
+            player.AddItem(playerPack);
+            playerPack.DropItem(playerItem);
+
+            var script = CompileValid("target.Hue = 5");
+
+            var error = Assert.Throws<ScriptRuntimeError>(() => Execute(script, null, null, adminItem));
+            Assert.Equal(ScriptAccessGuard.OutranksMessage, error.Reason);
+            Assert.Equal(3, adminItem.Hue);
+
+            Execute(script, null, null, playerItem);
+            Assert.Equal(5, playerItem.Hue);
+        }
+        finally
+        {
+            admin.Delete();
+            player.Delete();
+        }
+    }
+
+    [Fact]
+    public void Write_ThroughIntermediate_ChecksLeafOwner()
+    {
+        // The object checked is the one that owns the leaf after the intermediate links resolve: here an
+        // Administrator's backpack, an item whose root parent outranks the script level.
+        var admin = new PlayerMobile { AccessLevel = AccessLevel.Administrator };
+        var player = new PlayerMobile();
+        var adminPack = new Backpack { Hue = 3 };
+        var playerPack = new Backpack { Hue = 3 };
+        try
+        {
+            admin.AddItem(adminPack);
+            player.AddItem(playerPack);
+
+            var script = CompileValid("trigMob.Backpack.Hue = 5");
+
+            var error = ExecuteFailing(script, admin);
+            Assert.Equal(ScriptAccessGuard.OutranksMessage, error.Reason);
+            Assert.Equal(3, adminPack.Hue);
+
+            Execute(script, player);
+            Assert.Equal(5, playerPack.Hue);
+        }
+        finally
+        {
+            admin.Delete();
+            player.Delete();
         }
     }
 
