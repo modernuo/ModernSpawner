@@ -480,6 +480,54 @@ public partial class ModernSpawner : Spawner
     }
 
     /// <summary>
+    /// Spawns every enabled entry of <paramref name="subgroup"/> up to its max count now, entry by entry in list
+    /// order, stopping early when the spawner is full and moving to the next entry when an attempt fails. Manual,
+    /// like <see cref="SpawnSubgroup"/>: the gate, the queue and per-entry deadlines are ignored and no before- or
+    /// after-spawn script runs, so a spawner whose cycles are vetoed can still be filled by its behaviour.
+    /// </summary>
+    /// <param name="subgroup">The subgroup to fill; 0 or more.</param>
+    /// <returns>How many attempts placed. An action entry holds nothing, so it runs once per free slot.</returns>
+    public int FillSubgroup(int subgroup)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(subgroup);
+
+        Defrag();
+
+        var entries = _spawnEntries;
+        if (entries is not { Count: > 0 })
+        {
+            return 0;
+        }
+
+        var now = Core.Now;
+        var placed = 0;
+
+        // Indexed and re-checked each pass: a spawn script may edit the entry list or delete the spawner.
+        for (var i = 0; i < entries.Count && !Deleted && !IsFull; i++)
+        {
+            var entry = entries[i];
+            if (!IsEligible(entry, subgroup))
+            {
+                continue;
+            }
+
+            // Bounded by the free slots counted up front, so an action entry (which never fills) still ends.
+            var slots = entry.SpawnedMaxCount - entry.Spawned.Count;
+            for (var attempt = 0; attempt < slots && !Deleted && !IsFull && IsEligible(entry, subgroup); attempt++)
+            {
+                if (!SpawnEntry(entry, now))
+                {
+                    break;
+                }
+
+                placed++;
+            }
+        }
+
+        return placed;
+    }
+
+    /// <summary>
     /// The cycle body: before-spawn script, defrag, entry selection per cycle mode, one attempt (or
     /// one per entry in <see cref="SpawnCycleMode.AllEntries"/>), after-spawn script.
     /// </summary>
@@ -613,7 +661,8 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     /// <param name="entry">The entry to spawn from.</param>
     /// <param name="now">The instant this cycle is running at.</param>
-    private void SpawnEntry(ModernSpawnerEntry entry, DateTime now)
+    /// <returns>True when the attempt placed (or, for an action entry, ran).</returns>
+    private bool SpawnEntry(ModernSpawnerEntry entry, DateTime now)
     {
         using var _ = SpawnerMetrics.MeasureSpawnFromEntry();
 
@@ -641,11 +690,12 @@ public partial class ModernSpawner : Spawner
         if (placed)
         {
             entry.NextEligible = now + Utility.RandomMinMax(entry.EffectiveMinDelay, entry.EffectiveMaxDelay);
-            return;
+            return true;
         }
 
         var minDelay = entry.EffectiveMinDelay;
         entry.NextEligible = now + (minDelay < FailureBackoff ? minDelay : FailureBackoff);
+        return false;
     }
 
     /// <summary>

@@ -320,6 +320,44 @@ public class ModernSpawnerLifecycleTests
     }
 
     [Fact]
+    public void FillSubgroup_SpawnsEveryEntryOfThatSubgroupToMax_Only()
+    {
+        var spawner = new ModernSpawner(10, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10));
+        spawner.MoveToWorld(new Point3D(1500, 1500, 0), Map.Felucca);
+        var first = spawner.AddModernEntry("Rabbit", maxCount: 2);
+        first.Subgroup = 1;
+        var second = spawner.AddModernEntry("Bird", maxCount: 3);
+        second.Subgroup = 1;
+        var other = spawner.AddModernEntry("Rabbit", maxCount: 2);
+        other.Subgroup = 2;
+        var disabled = spawner.AddModernEntry("Rabbit", maxCount: 2);
+        disabled.Subgroup = 1;
+        disabled.Disabled = true;
+
+        // A before-spawn veto does not reach FillSubgroup: it runs no cycle script.
+        spawner.SetScriptFromImport(SpawnerScriptHook.BeforeSpawn, "cancel()", null);
+
+        Assert.Equal(5, spawner.FillSubgroup(1));
+
+        Assert.Equal(2, first.Spawned.Count);
+        Assert.Equal(3, second.Spawned.Count);
+        Assert.Empty(other.Spawned);
+        Assert.Empty(disabled.Spawned);
+        Assert.Equal(5, spawner.Spawned.Count);
+
+        // Already full: nothing more to place.
+        Assert.Equal(0, spawner.FillSubgroup(1));
+
+        // The spawner's own count caps the fill.
+        spawner.Count = 6;
+        Assert.Equal(1, spawner.FillSubgroup(2));
+        Assert.Single(other.Spawned);
+
+        DeleteSpawned(spawner);
+        spawner.Delete();
+    }
+
+    [Fact]
     public void Kill_DispatchesOnDespawnScriptAndKillTrigger()
     {
         var spawner = Place("Rabbit");
