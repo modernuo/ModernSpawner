@@ -209,6 +209,56 @@ public class XmlSpawnerImporterMappingTests
             Assert.Equal(CycleMode.Tick, trigger.Mode);
             Assert.Null(trigger.When);
             Assert.Contains(result.Notes, n => n.Contains("PlayerPropertyName") && n.Contains("GETONTHIS,Karma>0"));
+
+            // Ruling Q2: an untranslatable PlayerPropertyName also imports the spawner stopped.
+            Assert.Equal(1, result.Stopped);
+            Assert.False(spawner.Running);
+            Assert.Contains("XmlSpawner not imported: PlayerPropertyName=GETONTHIS,Karma>0 (", spawner.Notes);
+            Assert.Contains(result.Notes, n => n.EndsWith("); imported stopped", StringComparison.Ordinal));
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void ProximityTriggerSoundAndMessage_AreReportedAsApproximations()
+    {
+        var (spawner, result) = Import(
+            "<ProximityRange>5</ProximityRange><ProximityTriggerSound>528</ProximityTriggerSound>" +
+            "<ProximityTriggerMessage>You hear a click</ProximityTriggerMessage>");
+        try
+        {
+            Assert.Equal(0, result.Stopped);
+            Assert.Contains(
+                $"{spawner.Name}: approximated: ProximityTriggerSound=528 (dropped (no trigger feedback hook yet))",
+                result.Notes
+            );
+            Assert.Contains(
+                $"{spawner.Name}: approximated: ProximityTriggerMessage=You hear a click (dropped (no trigger feedback hook yet))",
+                result.Notes
+            );
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void NoItemTriggerName_JoinsWhenWithAnd_AndUntranslatableCarriedTestStops()
+    {
+        var (spawner, result) = Import(
+            "<PlayerPropertyName>Karma&gt;0</PlayerPropertyName><NoItemTriggerName>Key</NoItemTriggerName>" +
+            "<ItemTriggerName>Ring,EQUIPPED</ItemTriggerName>");
+        try
+        {
+            var proximity = Assert.Single(spawner.TriggerDefinitions, d => d.Text.StartsWith("proximity:10:", StringComparison.Ordinal));
+            Assert.EndsWith(":when:trigMob.Karma > 0 and not (carries(trigMob, \"Item\", \"Key\"))", proximity.Text);
+
+            Assert.Equal(1, result.Stopped);
+            Assert.Contains("XmlSpawner not imported: ItemTriggerName=Ring,EQUIPPED (EQUIPPED not translated)", spawner.Notes);
         }
         finally
         {

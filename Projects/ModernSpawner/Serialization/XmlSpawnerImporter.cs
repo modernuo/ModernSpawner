@@ -23,13 +23,16 @@ public static class XmlSpawnerImporter
     /// </summary>
     private const int DefaultTriggerRange = 10;
 
+    /// <summary>The <c>Objects2</c> entry keys; a spawn string ends at the first <c>:KEY=</c>.</summary>
+    private static readonly string[] _objects2Keys = ["MX", "SB", "RT", "TO", "KL", "RK", "CA", "DN", "DX", "SP", "PR"];
+
     /// <summary>
     /// Import results from an XML file. <paramref name="Notes"/> carries one advisory line per spawner
     /// for anything the import approximated or dropped (a TOD window that no longer despawns on close, a
-    /// <c>Duration</c> with no despawn timer to carry it, an untranslatable <c>PlayerPropertyName</c>,
+    /// <c>Duration</c> with no despawn timer to carry it, an untranslated spawn string or trigger test,
     /// ...), the same mechanism <see cref="Errors"/> already uses rather than a second report type.
     /// <paramref name="Stopped"/> counts spawners imported with <c>Running == false</c> because of
-    /// untranslated content (it stays 0 until script translation reports any).
+    /// untranslated content; those are never respawned on import.
     /// </summary>
     public record ImportResult(int Imported, int Failed, int Stopped, List<string> Errors, List<string> Notes);
 
@@ -58,6 +61,7 @@ public static class XmlSpawnerImporter
         var notes = new List<string>();
         var imported = 0;
         var failed = 0;
+        var stopped = 0;
 
         // Try ServUO XmlSpawner format first (Spawns/Points)
         var spawnsRoot = doc["Spawns"];
@@ -69,13 +73,19 @@ public static class XmlSpawnerImporter
                 try
                 {
                     var pointNotes = new List<string>();
-                    var spawner = ImportXmlSpawnerPoint(point, pointNotes);
+                    var spawner = ImportXmlSpawnerPoint(point, pointNotes, out var untranslated);
                     if (spawner != null)
                     {
-                        if (respawn)
+                        // A spawner stopped for untranslated content stays empty until an operator reviews it.
+                        if (untranslated)
+                        {
+                            stopped++;
+                        }
+                        else if (respawn)
                         {
                             spawner.Respawn();
                         }
+
                         imported++;
                         foreach (var note in pointNotes)
                         {
@@ -95,7 +105,7 @@ public static class XmlSpawnerImporter
                 }
             }
 
-            return new ImportResult(imported, failed, 0, errors, notes);
+            return new ImportResult(imported, failed, stopped, errors, notes);
         }
 
         // Try Sno's export format (spawners/spawner)
@@ -140,8 +150,24 @@ public static class XmlSpawnerImporter
     /// </summary>
     /// <param name="point">The Point element.</param>
     /// <param name="notes">Receives one advisory line per approximated or dropped attribute.</param>
-    internal static ModernSpawner ImportXmlSpawnerPoint(XmlElement point, List<string> notes)
+    internal static ModernSpawner ImportXmlSpawnerPoint(XmlElement point, List<string> notes) =>
+        ImportXmlSpawnerPoint(point, notes, out _);
+
+    /// <summary>
+    /// Imports a ServUO XmlSpawner Point element. Every spawn string goes through
+    /// <see cref="XmlSpawnTranslator" />; anything left untranslated (a spawn-string piece, the
+    /// <c>PlayerPropertyName</c> or a carried-item test) is written to the spawner's <c>Notes</c> and to
+    /// <paramref name="notes" />, and the spawner lands stopped (ruling Q2).
+    /// </summary>
+    /// <param name="point">The Point element.</param>
+    /// <param name="notes">
+    /// Receives one line per approximated, dropped or untranslated piece; the caller prefixes the spawner name.
+    /// </param>
+    /// <param name="untranslated">True when any piece was untranslated and the spawner was stopped for it.</param>
+    internal static ModernSpawner ImportXmlSpawnerPoint(XmlElement point, List<string> notes, out bool untranslated)
     {
+        untranslated = false;
+
         // Parse location
         var centreX = ParseInt(GetText(point["CentreX"], "0"));
         var centreY = ParseInt(GetText(point["CentreY"], "0"));
@@ -193,6 +219,10 @@ public static class XmlSpawnerImporter
         var proximityRange = ParseInt(GetText(point["ProximityRange"], "-1"));
         var speechTrigger = GetText(point["SpeechTrigger"], null);
         var playerPropertyName = GetText(point["PlayerPropertyName"], null);
+        var itemTriggerName = GetText(point["ItemTriggerName"], null);
+        var noItemTriggerName = GetText(point["NoItemTriggerName"], null);
+        var proximitySound = GetText(point["ProximityTriggerSound"], null);
+        var proximityMessage = GetText(point["ProximityTriggerMessage"], null);
 
         // Refractory lockout: MinRefractory/MaxRefractory are minutes (dev-docs §2/§3).
         var minRefractory = ParseDouble(GetText(point["MinRefractory"], "0"));
@@ -256,38 +286,65 @@ public static class XmlSpawnerImporter
             spawner.HomeRange = range;
         }
 
-        // Parse entries from Objects2
+        var pieces = new List<XmlUntranslated>();
+        var approximations = new List<string>();
+
+        // Objects2 is the current layout; Objects (type=count:...) is the legacy one, read when Objects2 is absent.
         var objects2 = GetText(point["Objects2"], "");
         if (!string.IsNullOrEmpty(objects2))
         {
-            ParseObjects2(spawner, objects2, maxCount);
+            foreach (var (spawnString, keys) in SplitObjects2(objects2))
+            {
+                AddTranslatedEntry(spawner, spawnString, keys, -1, maxCount, pieces, approximations);
+            }
+        }
+        else
+        {
+            foreach (var (spawnString, count) in SplitLegacyObjects(GetText(point["Objects"], "")))
+            {
+                AddTranslatedEntry(spawner, spawnString, null, count, maxCount, pieces, approximations);
+            }
         }
 
-        // XmlSpawner tests proximity, speech and the player property conjunctively (dev-docs §8), so a
-        // SpeechTrigger folds the proximity range and the property test into one speech trigger rather
-        // than independent (effectively OR'd) triggers.
+        // XmlSpawner tests proximity, speech, the player property and the carried items conjunctively (dev-docs
+        // §8), so they all fold into one trigger's when: rather than independent (effectively OR'd) triggers.
+        var when = BuildWhen(playerPropertyName, itemTriggerName, noItemTriggerName, pieces);
+
         if (!string.IsNullOrEmpty(speechTrigger))
         {
             var trigRange = proximityRange >= 0 ? proximityRange : DefaultTriggerRange;
             var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(speechTrigger));
             var positional = $"speech:{encoded}:true:false:{trigRange}:true:5";
 
-            spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, playerPropertyName, notes));
+            spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, when));
             spawner.TriggerActivated = true;
         }
         else if (proximityRange >= 0)
         {
             var positional = $"proximity:{proximityRange}:true:false:5:0";
 
-            spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, playerPropertyName, notes));
+            spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, when));
             spawner.TriggerActivated = true;
         }
-        else if (!string.IsNullOrEmpty(playerPropertyName))
+        else if (!string.IsNullOrEmpty(playerPropertyName) || !string.IsNullOrEmpty(itemTriggerName) ||
+                 !string.IsNullOrEmpty(noItemTriggerName))
         {
             var positional = $"proximity:{DefaultTriggerRange}:true:false:5:0";
 
-            spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, playerPropertyName, notes));
+            spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, when));
             spawner.TriggerActivated = true;
+        }
+
+        // The feedback ran on an accepted trigger; there is no trigger feedback hook to carry it yet.
+        if (!string.IsNullOrWhiteSpace(proximitySound) &&
+            !(int.TryParse(proximitySound, NumberStyles.Integer, CultureInfo.InvariantCulture, out var soundId) && soundId <= 0))
+        {
+            approximations.Add($"ProximityTriggerSound={proximitySound} (dropped (no trigger feedback hook yet))");
+        }
+
+        if (!string.IsNullOrWhiteSpace(proximityMessage))
+        {
+            approximations.Add($"ProximityTriggerMessage={proximityMessage} (dropped (no trigger feedback hook yet))");
         }
 
         var skillTrigger = GetText(point["SkillTrigger"], null);
@@ -296,7 +353,7 @@ public static class XmlSpawnerImporter
             var positional = MapSkillTrigger(skillTrigger, proximityRange < 0 ? DefaultTriggerRange : proximityRange);
             if (positional != null)
             {
-                spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, null, notes));
+                spawner.AddTriggerDefinition(BuildEventDefinition(positional, spawnOnTrigger, null));
                 spawner.TriggerActivated = true;
             }
         }
@@ -316,10 +373,24 @@ public static class XmlSpawnerImporter
             notes?.Add($"Duration ({duration} min) is a per-spawn lifetime; ModernSpawner has no entry despawn timer yet (D10) and the value was dropped.");
         }
 
-        // The spawner is constructed running, so a file that says IsRunning=False has to stop it
-        // explicitly; Start()/Stop() only reach OnStarted/OnStopped when Running flips, so register (or
-        // unregister) the definitions explicitly afterwards.
-        if (!isRunning)
+        foreach (var approximation in approximations)
+        {
+            notes?.Add($"approximated: {approximation}");
+        }
+
+        foreach (var piece in pieces)
+        {
+            var line = $"XmlSpawner not imported: {piece.Original} ({piece.Reason})";
+            spawner.Notes = string.IsNullOrEmpty(spawner.Notes) ? line : $"{spawner.Notes}\n{line}";
+            notes?.Add($"not imported: {piece.Original} ({piece.Reason}); imported stopped");
+        }
+
+        untranslated = pieces.Count > 0;
+
+        // The spawner is constructed running, so a file that says IsRunning=False, or a spawner with
+        // untranslated content, has to stop it explicitly; Start()/Stop() only reach OnStarted/OnStopped when
+        // Running flips, so register (or unregister) the definitions explicitly afterwards.
+        if (!isRunning || untranslated)
         {
             spawner.Stop();
         }
@@ -343,151 +414,192 @@ public static class XmlSpawnerImporter
         sequentialSpawn >= 0 ? SpawnCycleMode.Sequential : SpawnCycleMode.Random;
 
     /// <summary>
-    /// Parses the Objects2 format used by XmlSpawner.
-    /// Format: TypeName:MX=maxcount:SB=subgroup:SP=probability:DN=mindelay:DX=maxdelay:OBJ=NextType...
+    /// Splits <c>Objects2</c> into its entries: <c>spawnString:KEY=value:...:OBJ=spawnString:...</c>. Entries are
+    /// separated by <c>:OBJ=</c>, and a spawn string ends at the first <c>:</c> that begins <c>:KEY=</c> for one of
+    /// the entry keys, so a <c>:</c> inside the spawn string itself is kept.
     /// </summary>
-    private static void ParseObjects2(ModernSpawner spawner, string objects2, int defaultMaxCount)
+    internal static List<(string SpawnString, string Keys)> SplitObjects2(string objects2)
     {
-        // Split by :OBJ= to get individual entries
-        var entries = objects2.Split(":OBJ=", StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var entryStr in entries)
+        var result = new List<(string, string)>();
+        if (objects2.StartsWith("OBJ=", StringComparison.Ordinal))
         {
-            ParseEntry(spawner, entryStr, defaultMaxCount);
+            objects2 = objects2[4..];
         }
+
+        foreach (var chunk in objects2.Split(":OBJ="))
+        {
+            var end = FindEntryKeys(chunk);
+            var spawnString = chunk[..end].Trim();
+            if (spawnString.Length > 0)
+            {
+                result.Add((spawnString, chunk[end..]));
+            }
+        }
+
+        return result;
+    }
+
+    private static int FindEntryKeys(string chunk)
+    {
+        for (var i = 0; i < chunk.Length; i++)
+        {
+            if (chunk[i] != ':')
+            {
+                continue;
+            }
+
+            foreach (var key in _objects2Keys)
+            {
+                var keyEnd = i + 1 + key.Length;
+                if (keyEnd < chunk.Length && chunk[keyEnd] == '=' &&
+                    string.CompareOrdinal(chunk, i + 1, key, 0, key.Length) == 0)
+                {
+                    return i;
+                }
+            }
+        }
+
+        return chunk.Length;
     }
 
     /// <summary>
-    /// Parses a single entry from the Objects2 format.
+    /// Splits the legacy <c>Objects</c> layout, <c>spawnString=count:spawnString=count</c>. A missing or
+    /// unparseable count is -1 (the spawner's <c>MaxCount</c>).
     /// </summary>
-    private static void ParseEntry(ModernSpawner spawner, string entryStr, int defaultMaxCount)
+    internal static List<(string SpawnString, int Count)> SplitLegacyObjects(string objects)
     {
-        var parts = entryStr.Split(':');
-        if (parts.Length == 0)
+        var result = new List<(string, int)>();
+        foreach (var part in objects.Split(':'))
+        {
+            var spawnString = part;
+            var count = -1;
+            var eq = part.AsSpan().LastIndexOf('=');
+            if (eq >= 0 && int.TryParse(part.AsSpan(eq + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                spawnString = part[..eq];
+                count = parsed;
+            }
+
+            spawnString = spawnString.Trim();
+            if (spawnString.Length > 0)
+            {
+                result.Add((spawnString, count));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Translates one spawn string and adds its entry, if it has one, with the <c>Objects2</c> keys applied.
+    /// Untranslated pieces and approximation lines go to <paramref name="pieces" /> and
+    /// <paramref name="approximations" />.
+    /// </summary>
+    /// <param name="spawner">The spawner to add to.</param>
+    /// <param name="spawnString">The XmlSpawner spawn string.</param>
+    /// <param name="keys">The <c>:KEY=value</c> tail from <c>Objects2</c>, or null.</param>
+    /// <param name="count">The legacy count, or -1 to use <c>MX</c> or <paramref name="defaultMaxCount" />.</param>
+    /// <param name="defaultMaxCount">The spawner's <c>MaxCount</c>.</param>
+    /// <param name="pieces">Receives the untranslated pieces.</param>
+    /// <param name="approximations">Receives the approximation lines.</param>
+    private static void AddTranslatedEntry(
+        ModernSpawner spawner, string spawnString, string keys, int count, int defaultMaxCount,
+        List<XmlUntranslated> pieces, List<string> approximations
+    )
+    {
+        var translation = XmlSpawnTranslator.Translate(spawnString);
+        pieces.AddRange(translation.Untranslated);
+        approximations.AddRange(translation.Approximations);
+
+        if (translation.TypeName == null)
         {
             return;
         }
 
-        var typeName = parts[0].Trim();
-        if (string.IsNullOrEmpty(typeName))
-        {
-            return;
-        }
-
-        // Parse entry properties
-        var maxCount = defaultMaxCount;
+        var maxCount = count >= 0 ? count : defaultMaxCount;
         var probability = 100;
         var subgroup = 0;
         var minDelay = TimeSpan.Zero;
         var maxDelay = TimeSpan.Zero;
-        string properties = null;
 
-        for (var i = 1; i < parts.Length; i++)
+        foreach (var part in (keys ?? "").Split(':'))
         {
-            var part = parts[i];
             var eqIndex = part.IndexOf('=', StringComparison.Ordinal);
             if (eqIndex <= 0)
             {
                 continue;
             }
 
-            var key = part[..eqIndex].ToUpperInvariant();
             var value = part[(eqIndex + 1)..];
 
-            switch (key)
+            // RT, TO, KL, RK, CA and PR have no ModernSpawner counterpart yet and are read past.
+            switch (part[..eqIndex].ToUpperInvariant())
             {
-                case "MX": // MaxCount
-                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mx))
+                case "MX":
                     {
-                        maxCount = mx;
-                    }
-                    break;
-                case "SB": // Subgroup
-                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sb))
-                    {
-                        subgroup = sb;
-                    }
-                    break;
-                case "SP": // Spawn probability (1 = 100%)
-                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var sp))
-                    {
-                        probability = (int)(sp * 100);
-                        if (probability <= 0)
+                        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mx))
                         {
-                            probability = 100;
+                            maxCount = mx;
                         }
+
+                        break;
                     }
-                    break;
-                case "DN": // Min delay
-                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dn) && dn > 0)
+                case "SB":
                     {
-                        minDelay = TimeSpan.FromMinutes(dn);
+                        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sb))
+                        {
+                            subgroup = sb;
+                        }
+
+                        break;
                     }
-                    break;
-                case "DX": // Max delay
-                    if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dx) && dx > 0)
+                case "SP": // Spawn probability (1 = 100%)
                     {
-                        maxDelay = TimeSpan.FromMinutes(dx);
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var sp))
+                        {
+                            probability = (int)(sp * 100);
+                            if (probability <= 0)
+                            {
+                                probability = 100;
+                            }
+                        }
+
+                        break;
                     }
-                    break;
-                // Additional properties could be parsed here (RT, TO, KL, RK, CA, PR)
+                case "DN": // Min delay, minutes
+                    {
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dn) && dn > 0)
+                        {
+                            minDelay = TimeSpan.FromMinutes(dn);
+                        }
+
+                        break;
+                    }
+                case "DX": // Max delay, minutes
+                    {
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var dx) && dx > 0)
+                        {
+                            maxDelay = TimeSpan.FromMinutes(dx);
+                        }
+
+                        break;
+                    }
             }
         }
 
-        // Handle type name with optional parameters (e.g., "Gold,100,500" for Gold(100,500))
-        string parameters = null;
-        var commaIndex = typeName.IndexOf(',', StringComparison.Ordinal);
-        if (commaIndex > 0)
-        {
-            parameters = typeName[(commaIndex + 1)..].Replace(',', ' ');
-            typeName = typeName[..commaIndex];
-        }
-
-        // Handle property assignments in type name (e.g., "Orc/Hue/33")
-        var slashIndex = typeName.IndexOf('/', StringComparison.Ordinal);
-        if (slashIndex > 0)
-        {
-            var propStr = typeName[(slashIndex + 1)..];
-            typeName = typeName[..slashIndex];
-            properties = ParseXmlSpawnerProperties(propStr);
-        }
-
         var entry = spawner.AddModernEntry(
-            creatureName: typeName,
+            creatureName: translation.TypeName,
             probability: probability,
             maxCount: maxCount,
-            properties: properties,
-            parameters: parameters,
+            properties: translation.Properties,
+            parameters: translation.Parameters,
             minDelay: minDelay,
             maxDelay: maxDelay,
             dotimer: false
         );
         entry.Subgroup = subgroup;
-    }
-
-    /// <summary>
-    /// Converts XmlSpawner property format (Prop/Value/Prop2/Value2) to ModernSpawner format (Prop=Value/Prop2=Value2).
-    /// </summary>
-    private static string ParseXmlSpawnerProperties(string propStr)
-    {
-        var parts = propStr.Split('/');
-        if (parts.Length < 2)
-        {
-            return null;
-        }
-
-        var result = new List<string>();
-        for (var i = 0; i + 1 < parts.Length; i += 2)
-        {
-            var propName = parts[i].Trim();
-            var propValue = parts[i + 1].Trim();
-            if (!string.IsNullOrEmpty(propName))
-            {
-                result.Add($"{propName}={propValue}");
-            }
-        }
-
-        return result.Count > 0 ? string.Join("/", result) : null;
+        entry.SetScriptFromImport(EntryScriptHook.Spawn, translation.SpawnScript, null);
+        entry.SetScriptFromImport(EntryScriptHook.Condition, translation.ConditionScript, null);
     }
 
     /// <summary>
@@ -623,26 +735,60 @@ public static class XmlSpawnerImporter
     /// </summary>
     /// <param name="positional">The trigger's positional argument list, with no tokens yet.</param>
     /// <param name="spawnOnTrigger">XmlSpawner's <c>SpawnOnTrigger</c>; false appends <c>mode:tick</c>.</param>
-    /// <param name="playerPropertyName">The raw <c>PlayerPropertyName</c> test, or null/empty for none.</param>
-    /// <param name="notes">Receives a report line when the property test cannot be translated.</param>
-    private static string BuildEventDefinition(string positional, bool spawnOnTrigger, string playerPropertyName, List<string> notes)
+    /// <param name="when">The translated <c>when:</c> expression, or null for none.</param>
+    private static string BuildEventDefinition(string positional, bool spawnOnTrigger, string when)
     {
         var definition = spawnOnTrigger ? positional : positional + ":mode:tick";
+        return string.IsNullOrEmpty(when) ? definition : $"{definition}:when:{when}";
+    }
 
-        if (string.IsNullOrEmpty(playerPropertyName))
+    /// <summary>
+    /// Joins the translated <c>PlayerPropertyName</c>, <c>ItemTriggerName</c> and <c>NoItemTriggerName</c> tests
+    /// with <c>and</c>. A test that does not translate is left out of the expression and added to
+    /// <paramref name="pieces" /> (ruling Q2); the trigger is still migrated without it.
+    /// </summary>
+    /// <returns>The <c>when:</c> expression, or null when no test translated.</returns>
+    private static string BuildWhen(
+        string playerPropertyName, string itemTriggerName, string noItemTriggerName, List<XmlUntranslated> pieces
+    )
+    {
+        var terms = new List<string>();
+
+        if (!string.IsNullOrEmpty(playerPropertyName))
         {
-            return definition;
+            if (XmlSpawnerPropertyExpression.TryTranslate(playerPropertyName, out var expression, out var reason))
+            {
+                terms.Add(expression);
+            }
+            else
+            {
+                pieces.Add(new XmlUntranslated($"PlayerPropertyName={playerPropertyName}", reason));
+            }
         }
 
-        if (XmlSpawnerPropertyExpression.TryTranslate(playerPropertyName, out var expression, out var reason))
+        AddCarriedTerm("ItemTriggerName", itemTriggerName, false, terms, pieces);
+        AddCarriedTerm("NoItemTriggerName", noItemTriggerName, true, terms, pieces);
+
+        return terms.Count > 0 ? string.Join(" and ", terms) : null;
+    }
+
+    private static void AddCarriedTerm(
+        string column, string test, bool notCarried, List<string> terms, List<XmlUntranslated> pieces
+    )
+    {
+        if (string.IsNullOrEmpty(test))
         {
-            return $"{definition}:when:{expression}";
+            return;
         }
 
-        notes?.Add(
-            $"PlayerPropertyName '{playerPropertyName}' could not be translated ({reason}); the trigger was migrated without its when: condition."
-        );
-        return definition;
+        if (XmlCarriedExpression.TryTranslate(test, notCarried, out var expression, out var reason))
+        {
+            terms.Add(expression);
+        }
+        else
+        {
+            pieces.Add(new XmlUntranslated($"{column}={test}", reason));
+        }
     }
 
     /// <summary>

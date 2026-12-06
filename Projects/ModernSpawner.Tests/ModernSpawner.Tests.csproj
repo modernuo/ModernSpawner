@@ -23,6 +23,11 @@
     </ProjectReference>
   </ItemGroup>
 
+  <!-- Synthetic import fixtures, read from the output directory. -->
+  <ItemGroup>
+    <None Update="Fixtures/XmlSpawner/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The live-world fixture reads Data/ at bootstrap (skills.json, npc-speeds.json, ...). -->
   <ItemGroup>
     <DataFiles Include="$(ModernUORoot)Distribution/Data/**" />
