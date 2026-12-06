@@ -132,7 +132,7 @@ public sealed class ScriptRunnerTests : IDisposable
     [Fact]
     public void Run_Completes()
     {
-        Assert.Equal(ScriptResult.Completed, Run($"{RecordName}(1)\nreturn\n{RecordName}(2)"));
+        Assert.Equal(ScriptResult.Completed, Run($"{RecordName}(1)\nif true then return end\n{RecordName}(2)"));
         Assert.Equal(["1"], _records);
     }
 
