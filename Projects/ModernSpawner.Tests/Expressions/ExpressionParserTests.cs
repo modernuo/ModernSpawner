@@ -1,4 +1,4 @@
-using Server.Engines.ModernSpawner.Scripting;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
 using Xunit;
 
@@ -26,8 +26,7 @@ public class ExpressionParserTests
 
         // Numbers are now optimized to DoubleLiteralExpression to avoid boxing
         Assert.IsType<DoubleLiteralExpression>(node);
-        var context = new ScriptContext(null);
-        Assert.Equal(42.0, node.EvaluateNumber(context));
+        Assert.Equal(42.0, node.EvaluateNumber(new ScriptFrame()));
     }
 
     [Fact]
@@ -37,8 +36,7 @@ public class ExpressionParserTests
 
         // Strings are now optimized to StringLiteralExpression for consistency
         Assert.IsType<StringLiteralExpression>(node);
-        var context = new ScriptContext(null);
-        Assert.Equal("hello world", node.EvaluateString(context));
+        Assert.Equal("hello world", node.EvaluateString(new ScriptFrame()));
     }
 
     [Fact]
@@ -50,9 +48,9 @@ public class ExpressionParserTests
         // Booleans are now optimized to BooleanLiteralExpression to avoid boxing
         Assert.IsType<BooleanLiteralExpression>(nodeTrue);
         Assert.IsType<BooleanLiteralExpression>(nodeFalse);
-        var context = new ScriptContext(null);
-        Assert.True(nodeTrue.EvaluateBoolean(context));
-        Assert.False(nodeFalse.EvaluateBoolean(context));
+        var frame = new ScriptFrame();
+        Assert.True(nodeTrue.EvaluateBoolean(frame));
+        Assert.False(nodeFalse.EvaluateBoolean(frame));
     }
 
     [Fact]
@@ -166,17 +164,45 @@ public class ExpressionParserTests
     }
 
     [Fact]
-    public void Parse_Conditional_ReturnsConditionalExpression()
+    public void Parse_InlineIf_IsError()
     {
-        var node = Parse("if true then 1 else 0");
+        var parser = new ExpressionParser(new ExpressionLexer("if true then 1 else 0").Tokenize());
 
-        Assert.IsType<ConditionalExpression>(node);
-        var cond = (ConditionalExpression)node;
-        // Booleans are now optimized to BooleanLiteralExpression
-        Assert.IsType<BooleanLiteralExpression>(cond.Condition);
-        // Numbers are now optimized to DoubleLiteralExpression
-        Assert.IsType<DoubleLiteralExpression>(cond.ThenBranch);
-        Assert.IsType<DoubleLiteralExpression>(cond.ElseBranch);
+        Assert.Null(parser.Parse());
+        Assert.Contains(parser.Errors, e => e.Contains("use 'a and b or c'"));
+    }
+
+    [Fact]
+    public void Parse_NilLiteral_ReturnsNilLiteralExpression()
+    {
+        Assert.IsType<NilLiteralExpression>(Parse("nil"));
+    }
+
+    [Fact]
+    public void Parse_Concat_IsRightAssociativeBelowAddition()
+    {
+        // "a" .. 1 + 2 .. "b" parses as "a" .. ((1 + 2) .. "b")
+        var node = Parse("\"a\" .. 1 + 2 .. \"b\"");
+
+        var concat = Assert.IsType<BinaryExpression>(node);
+        Assert.Equal(TokenType.Concat, concat.Operator);
+        Assert.IsType<StringLiteralExpression>(concat.Left);
+
+        var inner = Assert.IsType<BinaryExpression>(concat.Right);
+        Assert.Equal(TokenType.Concat, inner.Operator);
+        Assert.Equal(TokenType.Plus, Assert.IsType<BinaryExpression>(inner.Left).Operator);
+    }
+
+    [Fact]
+    public void Parse_RecordsLineAndColumn()
+    {
+        var node = Parse("1 +\n  trigMob.Karma");
+
+        var binary = Assert.IsType<BinaryExpression>(node);
+        Assert.Equal(1, binary.Line);
+        Assert.Equal(3, binary.Column);
+        Assert.Equal(2, binary.Right.Line);
+        Assert.Equal(3, binary.Right.Column);
     }
 
     [Fact]

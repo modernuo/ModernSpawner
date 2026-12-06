@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Logging;
 
 namespace Server.Engines.ModernSpawner.Scripting.Expressions;
@@ -20,6 +21,13 @@ public class ExpressionEngine
     /// Cache of compiled expressions.
     /// </summary>
     private readonly Dictionary<string, CompiledExpression> _cache = new();
+
+    /// <summary>
+    /// The frame evaluations run on. The game loop is single-threaded, so one frame per engine suffices.
+    /// </summary>
+    private readonly ScriptFrame _frame = new();
+
+    private bool _frameInUse;
 
     /// <summary>
     /// Compiles an expression string into a reusable compiled expression.
@@ -52,7 +60,8 @@ public class ExpressionEngine
     }
 
     /// <summary>
-    /// Evaluates a compiled expression and returns the result.
+    /// Evaluates a compiled expression and returns the result: null for nil, a boxed bool or double, or
+    /// the string, entity or other value.
     /// </summary>
     public object Evaluate(CompiledExpression expression, ScriptContext context)
     {
@@ -61,14 +70,19 @@ public class ExpressionEngine
             return null;
         }
 
+        var frame = RentFrame(context.Spawner, context.Entry, context.Target, context.TriggeringMobile);
         try
         {
-            return expression.Root.Evaluate(context);
+            return expression.Root.Evaluate(frame).ToObject();
         }
         catch (Exception ex)
         {
             ReportEvaluationError(expression, ex);
             return null;
+        }
+        finally
+        {
+            ReturnFrame(frame);
         }
     }
 
@@ -82,23 +96,47 @@ public class ExpressionEngine
     }
 
     /// <summary>
-    /// Evaluates a compiled expression as a boolean.
+    /// Evaluates a compiled expression for its Lua truthiness. A runtime error counts as false.
     /// </summary>
     public bool EvaluateBoolean(CompiledExpression expression, ScriptContext context)
     {
-        if (expression?.IsValid != true || context == null)
+        if (context == null)
         {
             return false;
         }
 
+        return EvaluateBoolean(expression, context.Spawner, context.Entry, context.Target, context.TriggeringMobile);
+    }
+
+    /// <summary>
+    /// Evaluates a trigger's <c>when:</c> condition for its Lua truthiness, with the spawner and the
+    /// triggering mobile as roots. Builds nothing per call; a runtime error counts as false.
+    /// </summary>
+    public bool EvaluateWhen(CompiledExpression expression, ModernSpawner spawner, Mobile trigMob) =>
+        EvaluateBoolean(expression, spawner, null, null, trigMob);
+
+    private bool EvaluateBoolean(
+        CompiledExpression expression, ModernSpawner spawner, ModernSpawnerEntry entry, IEntity target, Mobile trigMob
+    )
+    {
+        if (expression?.IsValid != true)
+        {
+            return false;
+        }
+
+        var frame = RentFrame(spawner, entry, target, trigMob);
         try
         {
-            return expression.Root.EvaluateBoolean(context);
+            return expression.Root.EvaluateBoolean(frame);
         }
         catch (Exception ex)
         {
             ReportEvaluationError(expression, ex);
             return false;
+        }
+        finally
+        {
+            ReturnFrame(frame);
         }
     }
 
@@ -112,7 +150,7 @@ public class ExpressionEngine
     }
 
     /// <summary>
-    /// Evaluates a compiled expression as a number.
+    /// Evaluates a compiled expression as a number. A non-number result or a runtime error gives 0.
     /// </summary>
     public double EvaluateNumber(CompiledExpression expression, ScriptContext context)
     {
@@ -121,14 +159,49 @@ public class ExpressionEngine
             return 0;
         }
 
+        var frame = RentFrame(context.Spawner, context.Entry, context.Target, context.TriggeringMobile);
         try
         {
-            return expression.Root.EvaluateNumber(context);
+            return expression.Root.EvaluateNumber(frame);
         }
         catch (Exception ex)
         {
             ReportEvaluationError(expression, ex);
             return 0;
+        }
+        finally
+        {
+            ReturnFrame(frame);
+        }
+    }
+
+    /// <summary>
+    /// Binds the engine's reusable frame to a run, so evaluating allocates nothing. A nested evaluation
+    /// (an expression whose property getter evaluates another) gets a fresh frame instead.
+    /// </summary>
+    private ScriptFrame RentFrame(ModernSpawner spawner, ModernSpawnerEntry entry, IEntity target, Mobile trigMob)
+    {
+        ScriptFrame frame;
+        if (_frameInUse)
+        {
+            frame = new ScriptFrame();
+        }
+        else
+        {
+            frame = _frame;
+            _frameInUse = true;
+        }
+
+        frame.Initialize(ScriptKind.TriggerWhen, spawner, entry, target, trigMob);
+        return frame;
+    }
+
+    private void ReturnFrame(ScriptFrame frame)
+    {
+        frame.Reset();
+        if (frame == _frame)
+        {
+            _frameInUse = false;
         }
     }
 
@@ -222,9 +295,9 @@ public class CompiledExpression
     internal bool HasReportedEvaluationError { get; set; }
 
     /// <summary>
-    /// An empty expression that evaluates to null.
+    /// An empty expression that evaluates to nil.
     /// </summary>
-    public static CompiledExpression Empty { get; } = new(string.Empty, new LiteralExpression(null));
+    public static CompiledExpression Empty { get; } = new(string.Empty, new NilLiteralExpression());
 
     public CompiledExpression(string source, ExpressionNode root)
     {

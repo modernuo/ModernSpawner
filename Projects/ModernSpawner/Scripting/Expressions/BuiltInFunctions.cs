@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Items;
 
 namespace Server.Engines.ModernSpawner.Scripting.Expressions;
@@ -50,22 +51,22 @@ public static class BuiltInFunctions
     /// Invokes a built-in function and returns the result as a double.
     /// Use this for numeric functions to avoid boxing.
     /// </summary>
-    public static double InvokeNumeric(string functionName, List<ExpressionNode> arguments, ScriptContext context)
+    public static double InvokeNumeric(string functionName, List<ExpressionNode> arguments, ScriptFrame frame)
     {
         return functionName.ToLowerInvariant() switch
         {
-            "random" => Random(arguments, context),
-            "gamehour" => GameHour(context),
-            "gameminute" => GameMinute(context),
-            "playersnearby" => PlayersNearby(arguments, context),
-            "mobilesnearby" => MobilesNearby(arguments, context),
-            "min" => Min(arguments, context),
-            "max" => Max(arguments, context),
-            "abs" => Abs(arguments, context),
-            "floor" => Floor(arguments, context),
-            "ceiling" => Ceiling(arguments, context),
-            "round" => Round(arguments, context),
-            "length" => Length(arguments, context),
+            "random" => Random(arguments, frame),
+            "gamehour" => GameHour(frame),
+            "gameminute" => GameMinute(frame),
+            "playersnearby" => PlayersNearby(arguments, frame),
+            "mobilesnearby" => MobilesNearby(arguments, frame),
+            "min" => Min(arguments, frame),
+            "max" => Max(arguments, frame),
+            "abs" => Abs(arguments, frame),
+            "floor" => Floor(arguments, frame),
+            "ceiling" => Ceiling(arguments, frame),
+            "round" => Round(arguments, frame),
+            "length" => Length(arguments, frame),
             _ => throw new InvalidOperationException($"Function {functionName} is not numeric")
         };
     }
@@ -74,25 +75,25 @@ public static class BuiltInFunctions
     /// Invokes a built-in function and returns the result as a boolean.
     /// Use this for boolean functions to avoid boxing.
     /// </summary>
-    public static bool InvokeBoolean(string functionName, List<ExpressionNode> arguments, ScriptContext context)
+    public static bool InvokeBoolean(string functionName, List<ExpressionNode> arguments, ScriptFrame frame)
     {
         return functionName.ToLowerInvariant() switch
         {
-            "isnight" => IsNight(context),
-            "isday" => IsDay(context),
-            "hasitem" => HasItem(arguments, context),
-            "hasskill" => HasSkill(arguments, context),
-            "inregion" => InRegion(arguments, context),
+            "isnight" => IsNight(frame),
+            "isday" => IsDay(frame),
+            "hasitem" => HasItem(arguments, frame),
+            "hasskill" => HasSkill(arguments, frame),
+            "inregion" => InRegion(arguments, frame),
             _ => throw new InvalidOperationException($"Function {functionName} is not boolean")
         };
     }
 
-    public static string InvokeString(string functionName, List<ExpressionNode> arguments, ScriptContext context)
+    public static string InvokeString(string functionName, List<ExpressionNode> arguments, ScriptFrame frame)
     {
         return functionName.ToLowerInvariant() switch
         {
-            "lower" => Lower(arguments, context),
-            "upper" => Upper(arguments, context),
+            "lower" => Lower(arguments, frame),
+            "upper" => Upper(arguments, frame),
             _ => throw new InvalidOperationException($"Function {functionName} is not string")
         };
     }
@@ -100,12 +101,12 @@ public static class BuiltInFunctions
     /// <summary>
     /// Invokes a built-in function by name.
     /// </summary>
-    public static object Invoke(string functionName, List<ExpressionNode> arguments, ScriptContext context)
+    public static ScriptValue Invoke(string functionName, List<ExpressionNode> arguments, ScriptFrame frame)
     {
         return functionName.ToLowerInvariant() switch
         {
             // Random functions
-            "randomfrom" => RandomFrom(arguments, context),
+            "randomfrom" => RandomFrom(arguments, frame),
             _ => throw new InvalidOperationException($"Unknown function: {functionName}")
         };
     }
@@ -113,15 +114,15 @@ public static class BuiltInFunctions
     /// <summary>
     /// random(min, max) - Returns a random integer between min and max (inclusive).
     /// </summary>
-    private static int Random(List<ExpressionNode> args, ScriptContext context)
+    private static int Random(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 2)
         {
             throw new ArgumentException("random() requires 2 arguments: min, max");
         }
 
-        var min = (int)args[0].EvaluateNumber(context);
-        var max = (int)args[1].EvaluateNumber(context);
+        var min = (int)args[0].EvaluateNumber(frame);
+        var max = (int)args[1].EvaluateNumber(frame);
 
         return Utility.RandomMinMax(min, max);
     }
@@ -129,7 +130,7 @@ public static class BuiltInFunctions
     /// <summary>
     /// randomFrom(value1, value2, ...) - Returns a random value from the provided list.
     /// </summary>
-    private static object RandomFrom(List<ExpressionNode> args, ScriptContext context)
+    private static ScriptValue RandomFrom(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count == 0)
         {
@@ -137,15 +138,15 @@ public static class BuiltInFunctions
         }
 
         var index = Utility.Random(args.Count);
-        return args[index].Evaluate(context);
+        return args[index].Evaluate(frame);
     }
 
     /// <summary>
     /// isNight() - Returns true if it's currently nighttime in the game.
     /// </summary>
-    private static bool IsNight(ScriptContext context)
+    private static bool IsNight(ScriptFrame frame)
     {
-        var hour = GetGameHour(context);
+        var hour = GetGameHour(frame);
         // Night is between 8 PM (20:00) and 6 AM (06:00)
         return hour is >= 20 or < 6;
     }
@@ -153,9 +154,9 @@ public static class BuiltInFunctions
     /// <summary>
     /// isDay() - Returns true if it's currently daytime in the game.
     /// </summary>
-    private static bool IsDay(ScriptContext context)
+    private static bool IsDay(ScriptFrame frame)
     {
-        var hour = GetGameHour(context);
+        var hour = GetGameHour(frame);
         // Day is between 6 AM (06:00) and 8 PM (20:00)
         return hour is >= 6 and < 20;
     }
@@ -163,14 +164,14 @@ public static class BuiltInFunctions
     /// <summary>
     /// gameHour() - Returns the current game hour (0-23).
     /// </summary>
-    private static int GameHour(ScriptContext context) => GetGameHour(context);
+    private static int GameHour(ScriptFrame frame) => GetGameHour(frame);
 
     /// <summary>
     /// gameMinute() - Returns the current game minute (0-59).
     /// </summary>
-    private static int GameMinute(ScriptContext context)
+    private static int GameMinute(ScriptFrame frame)
     {
-        var spawner = context.Spawner;
+        var spawner = frame.Spawner;
         var map = spawner?.Map ?? Map.Felucca;
         var x = spawner?.X ?? 0;
         var y = spawner?.Y ?? 0;
@@ -178,9 +179,9 @@ public static class BuiltInFunctions
         return min;
     }
 
-    private static int GetGameHour(ScriptContext context)
+    private static int GetGameHour(ScriptFrame frame)
     {
-        var spawner = context.Spawner;
+        var spawner = frame.Spawner;
         var map = spawner?.Map ?? Map.Felucca;
         var x = spawner?.X ?? 0;
         var y = spawner?.Y ?? 0;
@@ -191,10 +192,10 @@ public static class BuiltInFunctions
     /// <summary>
     /// playersNearby(range) - Returns the count of players within range of the spawner.
     /// </summary>
-    private static int PlayersNearby(List<ExpressionNode> args, ScriptContext context)
+    private static int PlayersNearby(List<ExpressionNode> args, ScriptFrame frame)
     {
-        var range = args.Count > 0 ? (int)args[0].EvaluateNumber(context) : 20;
-        var spawner = context.Spawner;
+        var range = args.Count > 0 ? (int)args[0].EvaluateNumber(frame) : 20;
+        var spawner = frame.Spawner;
 
         if (spawner?.Map == null || spawner.Map == Map.Internal)
         {
@@ -216,10 +217,10 @@ public static class BuiltInFunctions
     /// <summary>
     /// mobilesNearby(range) - Returns the count of all mobiles within range of the spawner.
     /// </summary>
-    private static int MobilesNearby(List<ExpressionNode> args, ScriptContext context)
+    private static int MobilesNearby(List<ExpressionNode> args, ScriptFrame frame)
     {
-        var range = args.Count > 0 ? (int)args[0].EvaluateNumber(context) : 20;
-        var spawner = context.Spawner;
+        var range = args.Count > 0 ? (int)args[0].EvaluateNumber(frame) : 20;
+        var spawner = frame.Spawner;
 
         if (spawner?.Map == null || spawner.Map == Map.Internal)
         {
@@ -241,15 +242,15 @@ public static class BuiltInFunctions
     /// <summary>
     /// hasItem(mobile, itemType) - Checks if a mobile has an item of the specified type.
     /// </summary>
-    private static bool HasItem(List<ExpressionNode> args, ScriptContext context)
+    private static bool HasItem(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 2)
         {
             throw new ArgumentException("hasItem() requires 2 arguments: mobile reference, item type name");
         }
 
-        var mobileRef = args[0].Evaluate(context);
-        var itemTypeName = args[1].Evaluate(context)?.ToString();
+        var mobileRef = args[0].Evaluate(frame).Object;
+        var itemTypeName = args[1].EvaluateString(frame);
 
         if (mobileRef is not Mobile mobile || string.IsNullOrEmpty(itemTypeName))
         {
@@ -263,16 +264,16 @@ public static class BuiltInFunctions
     /// <summary>
     /// hasSkill(mobile, skillName, minValue) - Checks if a mobile has a skill at or above the specified value.
     /// </summary>
-    private static bool HasSkill(List<ExpressionNode> args, ScriptContext context)
+    private static bool HasSkill(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 3)
         {
             throw new ArgumentException("hasSkill() requires 3 arguments: mobile reference, skill name, minimum value");
         }
 
-        var mobileRef = args[0].Evaluate(context);
-        var skillName = args[1].Evaluate(context)?.ToString();
-        var minValue = args[2].EvaluateNumber(context);
+        var mobileRef = args[0].Evaluate(frame).Object;
+        var skillName = args[1].EvaluateString(frame);
+        var minValue = args[2].EvaluateNumber(frame);
 
         if (mobileRef is not Mobile mobile || string.IsNullOrEmpty(skillName))
         {
@@ -291,15 +292,15 @@ public static class BuiltInFunctions
     /// <summary>
     /// inRegion(regionName) - Checks if the spawner is in a region with the specified name.
     /// </summary>
-    private static bool InRegion(List<ExpressionNode> args, ScriptContext context)
+    private static bool InRegion(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("inRegion() requires 1 argument: region name");
         }
 
-        var regionName = args[0].Evaluate(context)?.ToString();
-        var spawner = context.Spawner;
+        var regionName = args[0].EvaluateString(frame);
+        var spawner = frame.Spawner;
 
         if (spawner?.Map == null || string.IsNullOrEmpty(regionName))
         {
@@ -320,97 +321,97 @@ public static class BuiltInFunctions
         return false;
     }
 
-    private static double Min(List<ExpressionNode> args, ScriptContext context)
+    private static double Min(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 2)
         {
             throw new ArgumentException("min() requires at least 2 arguments");
         }
 
-        var result = args[0].EvaluateNumber(context);
+        var result = args[0].EvaluateNumber(frame);
         for (var i = 1; i < args.Count; i++)
         {
-            result = Math.Min(result, args[i].EvaluateNumber(context));
+            result = Math.Min(result, args[i].EvaluateNumber(frame));
         }
         return result;
     }
 
-    private static double Max(List<ExpressionNode> args, ScriptContext context)
+    private static double Max(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 2)
         {
             throw new ArgumentException("max() requires at least 2 arguments");
         }
 
-        var result = args[0].EvaluateNumber(context);
+        var result = args[0].EvaluateNumber(frame);
         for (var i = 1; i < args.Count; i++)
         {
-            result = Math.Max(result, args[i].EvaluateNumber(context));
+            result = Math.Max(result, args[i].EvaluateNumber(frame));
         }
         return result;
     }
 
-    private static double Abs(List<ExpressionNode> args, ScriptContext context)
+    private static double Abs(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("abs() requires 1 argument");
         }
-        return Math.Abs(args[0].EvaluateNumber(context));
+        return Math.Abs(args[0].EvaluateNumber(frame));
     }
 
-    private static double Floor(List<ExpressionNode> args, ScriptContext context)
+    private static double Floor(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("floor() requires 1 argument");
         }
-        return Math.Floor(args[0].EvaluateNumber(context));
+        return Math.Floor(args[0].EvaluateNumber(frame));
     }
 
-    private static double Ceiling(List<ExpressionNode> args, ScriptContext context)
+    private static double Ceiling(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("ceiling() requires 1 argument");
         }
-        return Math.Ceiling(args[0].EvaluateNumber(context));
+        return Math.Ceiling(args[0].EvaluateNumber(frame));
     }
 
-    private static double Round(List<ExpressionNode> args, ScriptContext context)
+    private static double Round(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("round() requires 1 argument");
         }
-        return Math.Round(args[0].EvaluateNumber(context));
+        return Math.Round(args[0].EvaluateNumber(frame));
     }
 
-    private static string Lower(List<ExpressionNode> args, ScriptContext context)
+    private static string Lower(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("lower() requires 1 argument");
         }
-        return args[0].Evaluate(context)?.ToString()?.ToLowerInvariant() ?? string.Empty;
+        return args[0].EvaluateString(frame).ToLowerInvariant();
     }
 
-    private static string Upper(List<ExpressionNode> args, ScriptContext context)
+    private static string Upper(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("upper() requires 1 argument");
         }
-        return args[0].Evaluate(context)?.ToString()?.ToUpperInvariant() ?? string.Empty;
+        return args[0].EvaluateString(frame).ToUpperInvariant();
     }
 
-    private static int Length(List<ExpressionNode> args, ScriptContext context)
+    private static int Length(List<ExpressionNode> args, ScriptFrame frame)
     {
         if (args.Count < 1)
         {
             throw new ArgumentException("length() requires 1 argument");
         }
-        return args[0].Evaluate(context)?.ToString()?.Length ?? 0;
+        return args[0].EvaluateString(frame).Length;
     }
 }
 

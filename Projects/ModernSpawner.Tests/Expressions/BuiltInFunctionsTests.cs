@@ -114,7 +114,7 @@ public class BuiltInFunctionsTests
     public void Max_WithConditional_EvaluatesArguments()
     {
         var context = CreateEmptyContext();
-        var result = _engine.EvaluateNumber("max(if true then 5 else 0, 3)", context);
+        var result = _engine.EvaluateNumber("max(true and 5 or 0, 3)", context);
 
         Assert.Equal(5.0, result);
     }
@@ -165,7 +165,7 @@ public class BuiltInFunctionsTests
     public void Lower_WithConcatenation_Works()
     {
         var context = CreateEmptyContext();
-        var result = _engine.Evaluate("lower(\"HELLO\" + \" \" + \"WORLD\")", context);
+        var result = _engine.Evaluate("lower(\"HELLO\" .. \" \" .. \"WORLD\")", context);
 
         Assert.Equal("hello world", result);
     }
@@ -335,8 +335,8 @@ public class BuiltInFunctionsTests
     {
         var context = CreateEmptyContext();
 
-        // if max(1, 2) > 1 then 100 else 200
-        var result = _engine.EvaluateNumber("if max(1, 2) > 1 then 100 else 200", context);
+        // max(1, 2) > 1 and 100 or 200
+        var result = _engine.EvaluateNumber("max(1, 2) > 1 and 100 or 200", context);
         Assert.Equal(100.0, result);
     }
 

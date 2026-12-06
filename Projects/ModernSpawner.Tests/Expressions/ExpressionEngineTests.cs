@@ -43,14 +43,26 @@ public class ExpressionEngineTests
     [Theory]
     [InlineData("true", true)]
     [InlineData("false", false)]
-    [InlineData("TRUE", true)]
-    [InlineData("False", false)]
     public void Evaluate_BooleanLiterals_ReturnsCorrectValue(string expression, bool expected)
     {
         var context = CreateEmptyContext();
         var result = _engine.EvaluateBoolean(expression, context);
 
         Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData("TRUE")]
+    [InlineData("False")]
+    public void Evaluate_MiscasedBooleanKeyword_IsUnknownName(string expression)
+    {
+        var context = CreateEmptyContext();
+        var compiled = _engine.Compile(expression);
+
+        // Keywords are case-sensitive: "TRUE" is an identifier, and an unknown name fails at run time.
+        Assert.True(compiled.IsValid);
+        Assert.False(_engine.EvaluateBoolean(compiled, context));
+        Assert.True(compiled.HasReportedEvaluationError);
     }
 
     #endregion
@@ -88,9 +100,17 @@ public class ExpressionEngineTests
     public void Evaluate_StringConcatenation_ConcatenatesStrings()
     {
         var context = CreateEmptyContext();
-        var result = _engine.Evaluate("\"hello\" + \" \" + \"world\"", context);
+        var result = _engine.Evaluate("\"hello\" .. \" \" .. \"world\"", context);
 
         Assert.Equal("hello world", result);
+    }
+
+    [Fact]
+    public void Compile_PlusOnStringLiterals_IsInvalid()
+    {
+        var compiled = _engine.Compile("\"hello\" + \"world\"");
+
+        Assert.False(compiled.IsValid);
     }
 
     #endregion
@@ -114,6 +134,8 @@ public class ExpressionEngineTests
     [InlineData("5 == 10", false)]
     [InlineData("5 != 10", true)]
     [InlineData("5 != 5", false)]
+    [InlineData("5 ~= 10", true)]
+    [InlineData("5 ~= 5", false)]
     public void Evaluate_Comparisons_ReturnsCorrectValue(string expression, bool expected)
     {
         var context = CreateEmptyContext();
@@ -124,7 +146,7 @@ public class ExpressionEngineTests
 
     [Theory]
     [InlineData("\"abc\" == \"abc\"", true)]
-    [InlineData("\"abc\" == \"ABC\"", true)] // Case-insensitive
+    [InlineData("\"abc\" == \"ABC\"", false)] // Lua: case-sensitive
     [InlineData("\"abc\" != \"xyz\"", true)]
     public void Evaluate_StringComparisons_ReturnsCorrectValue(string expression, bool expected)
     {
@@ -171,13 +193,13 @@ public class ExpressionEngineTests
 
     #endregion
 
-    #region Conditional Expressions
+    #region Conditional Expressions (a and b or c)
 
     [Theory]
-    [InlineData("if true then 1 else 0", 1.0)]
-    [InlineData("if false then 1 else 0", 0.0)]
-    [InlineData("if 5 > 3 then 100 else 200", 100.0)]
-    [InlineData("if 5 < 3 then 100 else 200", 200.0)]
+    [InlineData("true and 1 or 0", 1.0)]
+    [InlineData("false and 1 or 0", 0.0)]
+    [InlineData("5 > 3 and 100 or 200", 100.0)]
+    [InlineData("5 < 3 and 100 or 200", 200.0)]
     public void Evaluate_Conditional_ReturnsCorrectBranch(string expression, double expected)
     {
         var context = CreateEmptyContext();
@@ -190,10 +212,17 @@ public class ExpressionEngineTests
     public void Evaluate_NestedConditional_ReturnsCorrectValue()
     {
         var context = CreateEmptyContext();
-        // if false then 1 else if true then 2 else 3
-        var result = _engine.EvaluateNumber("if false then 1 else if true then 2 else 3", context);
+        var result = _engine.EvaluateNumber("false and 1 or (true and 2 or 3)", context);
 
         Assert.Equal(2.0, result);
+    }
+
+    [Fact]
+    public void Compile_InlineIf_IsInvalid()
+    {
+        var compiled = _engine.Compile("if true then 1 else 0");
+
+        Assert.False(compiled.IsValid);
     }
 
     #endregion
@@ -288,10 +317,11 @@ public class ExpressionEngineTests
 
     [Theory]
     [InlineData("1", true)]
-    [InlineData("0", false)]
+    [InlineData("0", true)]    // Lua: only nil and false are false
     [InlineData("-1", true)]
     [InlineData("\"hello\"", true)]
-    [InlineData("\"\"", false)]
+    [InlineData("\"\"", true)] // Lua: only nil and false are false
+    [InlineData("nil", false)]
     public void EvaluateBoolean_NonBooleanValues_ReturnsTruthiness(string expression, bool expected)
     {
         var context = CreateEmptyContext();

@@ -732,8 +732,8 @@ public partial class ModernSpawner
 
     /// <summary>
     /// Evaluates a trigger's <c>when:</c> condition against the mobile that raised the event. The
-    /// expression was compiled at parse time; only the context is built here, and only when a
-    /// condition exists at all, so the common case allocates nothing.
+    /// expression was compiled at parse time and runs on the engine's reusable frame, so evaluating it
+    /// allocates nothing.
     /// </summary>
     /// <param name="trigger">The trigger that matched.</param>
     /// <param name="mobile">The mobile that raised the event, or null.</param>
@@ -746,12 +746,7 @@ public partial class ModernSpawner
             return true;
         }
 
-        var context = new ScriptContext(null, this)
-        {
-            TriggeringMobile = mobile
-        };
-
-        return ExpressionEngine.Instance.EvaluateBoolean(when, context);
+        return ExpressionEngine.Instance.EvaluateWhen(when, this, mobile);
     }
 
     #region The gate set

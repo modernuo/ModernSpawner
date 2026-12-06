@@ -1,123 +1,96 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.Spawners;
 
 namespace Server.Engines.ModernSpawner.Scripting.Expressions;
 
 /// <summary>
-/// Base class for all expression AST nodes.
-/// Unlike ScriptNode (which executes actions), ExpressionNode evaluates to a value.
+/// Base class for all expression AST nodes. Expressions evaluate on a <see cref="ScriptFrame" /> with Lua
+/// semantics (spec §5.1): only nil and false are false, <c>and</c>/<c>or</c> return an operand, and type
+/// errors throw <see cref="ScriptRuntimeError" /> carrying the node's source position.
 /// </summary>
 public abstract class ExpressionNode
 {
-    /// <summary>
-    /// Evaluates this expression and returns the result.
-    /// </summary>
-    public abstract object Evaluate(ScriptContext context);
+    /// <summary>The 1-based source line of the token this node was parsed from.</summary>
+    public int Line { get; internal set; }
+
+    /// <summary>The 1-based source column of the token this node was parsed from.</summary>
+    public int Column { get; internal set; }
 
     /// <summary>
-    /// Evaluates this expression as a boolean.
-    /// Override in subclasses to avoid boxing when the result is known to be boolean.
+    /// Evaluates this expression to a value.
     /// </summary>
-    public virtual bool EvaluateBoolean(ScriptContext context)
+    public abstract ScriptValue Evaluate(ScriptFrame frame);
+
+    /// <summary>
+    /// Evaluates this expression for its truthiness: false only for nil and false.
+    /// Override in subclasses that can answer without building a value.
+    /// </summary>
+    public virtual bool EvaluateBoolean(ScriptFrame frame) => Evaluate(frame).IsTruthy;
+
+    /// <summary>
+    /// Evaluates this expression as a string, accepting a string or a number (formatted as Lua does).
+    /// Any other value is a runtime error.
+    /// </summary>
+    public virtual string EvaluateString(ScriptFrame frame)
     {
-        var result = Evaluate(context);
-        return result switch
+        var value = Evaluate(frame);
+        return value.Kind switch
         {
-            bool b => b,
-            int i => i != 0,
-            double d => d != 0,
-            string s => !string.IsNullOrEmpty(s),
-            null => false,
-            _ => true
+            ScriptValueKind.String => (string)value.Object,
+            ScriptValueKind.Number => ScriptValue.FormatNumber(value.Number),
+            _                      => throw Error($"string expected, got {value.TypeName}")
         };
     }
 
     /// <summary>
-    /// Evaluates this expression as a string.
-    /// Override in subclasses to avoid boxing when the result is known to be string.
+    /// Evaluates this expression as a number. Any non-number value is a runtime error.
+    /// Override in subclasses to avoid building a value when the result is known to be numeric.
     /// </summary>
-    public virtual string EvaluateString(ScriptContext context)
+    public virtual double EvaluateNumber(ScriptFrame frame)
     {
-        var result = Evaluate(context);
-        return result?.ToString() ?? string.Empty;
-    }
-
-    /// <summary>
-    /// Evaluates this expression as a number without boxing.
-    /// Override in subclasses to avoid boxing when the result is known to be numeric.
-    /// </summary>
-    public virtual double EvaluateNumber(ScriptContext context)
-    {
-        var result = Evaluate(context);
-        return result switch
+        var value = Evaluate(frame);
+        if (value.Kind != ScriptValueKind.Number)
         {
-            double d => d,
-            int i => i,
-            float f => f,
-            long l => l,
-            string s => double.TryParse(s, out var d) ? d : 0,
-            bool b => b ? 1 : 0,
-            _ => 0
-        };
+            throw Error($"number expected, got {value.TypeName}");
+        }
+
+        return value.Number;
     }
 
     /// <summary>
     /// Returns true if this expression is known to produce a numeric result.
-    /// Used for optimization to avoid boxing.
     /// </summary>
     public virtual bool IsNumeric => false;
 
     /// <summary>
     /// Returns true if this expression is known to produce a boolean result.
-    /// Used for optimization to avoid boxing.
     /// </summary>
     public virtual bool IsBoolean => false;
 
     /// <summary>
     /// Returns true if this expression is known to produce a string result.
-    /// Used for optimization to avoid boxing.
     /// </summary>
     public virtual bool IsString => false;
+
+    /// <summary>A runtime error positioned at this node.</summary>
+    protected ScriptRuntimeError Error(string message) => new(message, Line, Column);
 }
 
 /// <summary>
-/// A literal value (number, string, boolean, null).
-/// Use the static Create method to get optimized typed instances.
+/// The <c>nil</c> literal.
 /// </summary>
-public class LiteralExpression : ExpressionNode
+public sealed class NilLiteralExpression : ExpressionNode
 {
-    public object Value { get; }
+    public override ScriptValue Evaluate(ScriptFrame frame) => ScriptValue.Nil;
 
-    public LiteralExpression(object value)
-    {
-        Value = value;
-    }
-
-    public override object Evaluate(ScriptContext context) => Value;
-
-    /// <summary>
-    /// Creates an optimized literal expression based on value type.
-    /// Returns typed subclasses that avoid boxing for numeric, boolean, and string values.
-    /// </summary>
-    public static ExpressionNode Create(object value)
-    {
-        return value switch
-        {
-            double d => new DoubleLiteralExpression(d),
-            int i => new DoubleLiteralExpression(i),
-            float f => new DoubleLiteralExpression(f),
-            long l => new DoubleLiteralExpression(l),
-            bool b => new BooleanLiteralExpression(b),
-            string s => new StringLiteralExpression(s),
-            _ => new LiteralExpression(value)
-        };
-    }
+    public override bool EvaluateBoolean(ScriptFrame frame) => false;
 }
 
 /// <summary>
-/// Optimized literal expression for numeric values. Avoids boxing.
+/// A numeric literal.
 /// </summary>
 public sealed class DoubleLiteralExpression : ExpressionNode
 {
@@ -127,15 +100,15 @@ public sealed class DoubleLiteralExpression : ExpressionNode
 
     public override bool IsNumeric => true;
 
-    public override object Evaluate(ScriptContext context) => _value;
+    public override ScriptValue Evaluate(ScriptFrame frame) => ScriptValue.From(_value);
 
-    public override double EvaluateNumber(ScriptContext context) => _value;
+    public override double EvaluateNumber(ScriptFrame frame) => _value;
 
-    public override bool EvaluateBoolean(ScriptContext context) => _value != 0;
+    public override bool EvaluateBoolean(ScriptFrame frame) => true;
 }
 
 /// <summary>
-/// Optimized literal expression for boolean values. Avoids boxing.
+/// A boolean literal.
 /// </summary>
 public sealed class BooleanLiteralExpression : ExpressionNode
 {
@@ -145,15 +118,13 @@ public sealed class BooleanLiteralExpression : ExpressionNode
 
     public override bool IsBoolean => true;
 
-    public override object Evaluate(ScriptContext context) => _value;
+    public override ScriptValue Evaluate(ScriptFrame frame) => ScriptValue.From(_value);
 
-    public override double EvaluateNumber(ScriptContext context) => _value ? 1 : 0;
-
-    public override bool EvaluateBoolean(ScriptContext context) => _value;
+    public override bool EvaluateBoolean(ScriptFrame frame) => _value;
 }
 
 /// <summary>
-/// Optimized literal expression for string values. Avoids allocation on evaluation.
+/// A string literal.
 /// </summary>
 public sealed class StringLiteralExpression : ExpressionNode
 {
@@ -163,15 +134,16 @@ public sealed class StringLiteralExpression : ExpressionNode
 
     public override bool IsString => true;
 
-    public override object Evaluate(ScriptContext context) => _value;
+    public override ScriptValue Evaluate(ScriptFrame frame) => ScriptValue.From(_value);
 
-    public override string EvaluateString(ScriptContext context) => _value;
+    public override string EvaluateString(ScriptFrame frame) => _value;
 
-    public override bool EvaluateBoolean(ScriptContext context) => !string.IsNullOrEmpty(_value);
+    public override bool EvaluateBoolean(ScriptFrame frame) => true;
 }
 
 /// <summary>
-/// A property access expression (e.g., trigMob.Karma, target.Hits).
+/// A root reference or a property read through one (e.g., trigMob, trigMob.Karma, target.Hits).
+/// Reading a property through a nil or deleted root is a runtime error.
 /// Caches the property path at construction to avoid allocations during evaluation.
 /// </summary>
 public class PropertyAccessExpression : ExpressionNode
@@ -200,77 +172,87 @@ public class PropertyAccessExpression : ExpressionNode
         _objectType = ParseObjectName(objectName);
     }
 
-    public override object Evaluate(ScriptContext context)
+    public override ScriptValue Evaluate(ScriptFrame frame)
     {
-        var target = ResolveObject(context);
-        if (target == null)
+        if (PropertyPath.Count == 0)
         {
-            return null;
+            if (_objectType == ObjectNameType.Unknown)
+            {
+                throw Error($"unknown name '{ObjectName}'");
+            }
+
+            return ScriptValue.FromObject(ResolveObject(frame));
         }
 
-        return PropertyAccessorCache.GetValue(target, _cachedPropertyPath, '.');
+        return ScriptValue.FromObject(PropertyAccessorCache.GetValue(ResolveRoot(frame), _cachedPropertyPath, '.'));
     }
 
     /// <summary>
-    /// Optimized numeric evaluation - avoids boxing for numeric properties.
+    /// Numeric properties are read without boxing.
     /// </summary>
-    public override double EvaluateNumber(ScriptContext context)
+    public override double EvaluateNumber(ScriptFrame frame)
     {
-        var target = ResolveObject(context);
-        if (target == null)
-        {
-            return 0;
-        }
-
-        return PropertyAccessorCache.GetNumericValue(target, _cachedPropertyPath, '.');
-    }
-
-    /// <summary>
-    /// Optimized boolean evaluation - avoids boxing for boolean properties.
-    /// </summary>
-    public override bool EvaluateBoolean(ScriptContext context)
-    {
-        var target = ResolveObject(context);
-        if (target == null)
-        {
-            return false;
-        }
-
-        // If property is boolean, use direct getter
-        if (IsBoolean)
-        {
-            return PropertyAccessorCache.GetBooleanValue(target, _cachedPropertyPath, '.');
-        }
-
-        // For numeric properties, return true if non-zero
         if (IsNumeric)
         {
-            return PropertyAccessorCache.GetNumericValue(target, _cachedPropertyPath, '.') != 0;
+            return PropertyAccessorCache.GetNumericValue(ResolveRoot(frame), _cachedPropertyPath, '.');
         }
 
-        // Fallback for other types
-        var result = PropertyAccessorCache.GetValue(target, _cachedPropertyPath, '.');
-        return result switch
+        return base.EvaluateNumber(frame);
+    }
+
+    /// <summary>
+    /// Boolean properties are read without boxing; numeric properties are always truthy.
+    /// </summary>
+    public override bool EvaluateBoolean(ScriptFrame frame)
+    {
+        if (IsBoolean)
         {
-            bool b => b,
-            int i => i != 0,
-            double d => d != 0,
-            string s => !string.IsNullOrEmpty(s),
-            null => false,
-            _ => true
-        };
+            return PropertyAccessorCache.GetBooleanValue(ResolveRoot(frame), _cachedPropertyPath, '.');
+        }
+
+        if (IsNumeric)
+        {
+            ResolveRoot(frame);
+            return true;
+        }
+
+        return base.EvaluateBoolean(frame);
+    }
+
+    /// <summary>
+    /// The root a property is read through; nil and deleted roots are runtime errors.
+    /// </summary>
+    private object ResolveRoot(ScriptFrame frame)
+    {
+        if (_objectType == ObjectNameType.Unknown)
+        {
+            throw Error($"unknown name '{ObjectName}'");
+        }
+
+        var root = ResolveObject(frame);
+        if (root == null)
+        {
+            throw Error($"attempt to read '{_cachedPropertyPath}' through nil '{ObjectName}'");
+        }
+
+        if (root is IEntity { Deleted: true })
+        {
+            throw Error($"attempt to read '{_cachedPropertyPath}' through deleted '{ObjectName}'");
+        }
+
+        return root;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private object ResolveObject(ScriptContext context)
+    private object ResolveObject(ScriptFrame frame)
     {
         return _objectType switch
         {
-            ObjectNameType.TriggeringMobile => context.TriggeringMobile,
-            ObjectNameType.Target => context.Target,
-            ObjectNameType.Spawner => context.Spawner,
-            ObjectNameType.Entry => context.Entry,
-            _ => null
+            ObjectNameType.TriggeringMobile => frame.TrigMob,
+            ObjectNameType.Target           => frame.Target,
+            ObjectNameType.Spawner          => frame.Spawner,
+            ObjectNameType.Entry            => frame.Entry,
+            _                               => null
         };
     }
 
@@ -290,13 +272,13 @@ public class PropertyAccessExpression : ExpressionNode
         var baseType = _objectType switch
         {
             ObjectNameType.TriggeringMobile => typeof(Mobile),
-            ObjectNameType.Target => typeof(IEntity), // Could be Mobile or Item
-            ObjectNameType.Spawner => typeof(BaseSpawner),
-            ObjectNameType.Entry => typeof(SpawnerEntry),
-            _ => null
+            ObjectNameType.Target           => typeof(IEntity), // Could be Mobile or Item
+            ObjectNameType.Spawner          => typeof(BaseSpawner),
+            ObjectNameType.Entry            => typeof(SpawnerEntry),
+            _                               => null
         };
 
-        if (baseType != null)
+        if (baseType != null && PropertyPath.Count > 0)
         {
             _isNumeric = PropertyAccessorCache.IsNumericProperty(baseType, _cachedPropertyPath, '.');
             _isBoolean = PropertyAccessorCache.IsBooleanProperty(baseType, _cachedPropertyPath, '.');
@@ -348,40 +330,7 @@ public class PropertyAccessExpression : ExpressionNode
 }
 
 /// <summary>
-/// A variable reference expression (e.g., $myVar).
-/// </summary>
-public class VariableExpression : ExpressionNode
-{
-    public string VariableName { get; }
-
-    public VariableExpression(string variableName)
-    {
-        VariableName = variableName;
-    }
-
-    public override double EvaluateNumber(ScriptContext context)
-    {
-        return context.GetNumericVariable(VariableName);
-    }
-
-    public override bool EvaluateBoolean(ScriptContext context)
-    {
-        return context.GetBooleanVariable(VariableName);
-    }
-
-    public override string EvaluateString(ScriptContext context)
-    {
-        return context.GetStringVariable(VariableName);
-    }
-
-    public override object Evaluate(ScriptContext context)
-    {
-        return context.GetVariable<object>(VariableName);
-    }
-}
-
-/// <summary>
-/// A binary expression (e.g., a + b, x < y, p and q).
+/// A binary expression (e.g., a + b, x &lt; y, p and q, s .. t).
 /// </summary>
 public class BinaryExpression : ExpressionNode
 {
@@ -403,141 +352,198 @@ public class BinaryExpression : ExpressionNode
         or TokenType.Star or TokenType.Slash;
 
     /// <summary>
-    /// Comparison and logical operators produce boolean results.
+    /// Comparisons produce booleans; <c>and</c>/<c>or</c> do only when both operands do.
     /// </summary>
-    public override bool IsBoolean => Operator is TokenType.Less or TokenType.LessEqual
-        or TokenType.Greater or TokenType.GreaterEqual or TokenType.Equal or TokenType.NotEqual
-        or TokenType.And or TokenType.Or;
+    public override bool IsBoolean => Operator switch
+    {
+        TokenType.Less or TokenType.LessEqual or TokenType.Greater or TokenType.GreaterEqual
+            or TokenType.Equal or TokenType.NotEqual => true,
+        TokenType.And or TokenType.Or => Left.IsBoolean && Right.IsBoolean,
+        _ => false
+    };
 
     /// <summary>
-    /// Optimized numeric evaluation - avoids boxing for arithmetic operations.
+    /// Concatenation produces a string.
     /// </summary>
-    public override double EvaluateNumber(ScriptContext context)
+    public override bool IsString => Operator == TokenType.Concat;
+
+    public override ScriptValue Evaluate(ScriptFrame frame)
     {
-        return Operator switch
+        switch (Operator)
         {
-            TokenType.Plus => Left.EvaluateNumber(context) + Right.EvaluateNumber(context),
-            TokenType.Minus => Left.EvaluateNumber(context) - Right.EvaluateNumber(context),
-            TokenType.Star => Left.EvaluateNumber(context) * Right.EvaluateNumber(context),
-            TokenType.Slash => DivideNumbers(Left.EvaluateNumber(context), Right.EvaluateNumber(context)),
-            _ => base.EvaluateNumber(context)
-        };
-    }
+            case TokenType.And:
+                {
+                    var left = Left.Evaluate(frame);
+                    return left.IsTruthy ? Right.Evaluate(frame) : left;
+                }
+            case TokenType.Or:
+                {
+                    var left = Left.Evaluate(frame);
+                    return left.IsTruthy ? left : Right.Evaluate(frame);
+                }
+            case TokenType.Concat:
+                {
+                    return ScriptValue.From(EvaluateString(frame));
+                }
+        }
 
-    /// <summary>
-    /// Optimized boolean evaluation - avoids boxing for comparisons.
-    /// </summary>
-    public override bool EvaluateBoolean(ScriptContext context)
-    {
-        return Operator switch
+        if (IsNumeric)
         {
-            // Logical operators with short-circuit evaluation
-            TokenType.And => Left.EvaluateBoolean(context) && Right.EvaluateBoolean(context),
-            TokenType.Or => Left.EvaluateBoolean(context) || Right.EvaluateBoolean(context),
-
-            // Numeric comparisons - use unboxed path
-            TokenType.Less => Left.EvaluateNumber(context) < Right.EvaluateNumber(context),
-            TokenType.LessEqual => Left.EvaluateNumber(context) <= Right.EvaluateNumber(context),
-            TokenType.Greater => Left.EvaluateNumber(context) > Right.EvaluateNumber(context),
-            TokenType.GreaterEqual => Left.EvaluateNumber(context) >= Right.EvaluateNumber(context),
-
-            // Equality - need to handle mixed types
-            TokenType.Equal => AreEqual(Left, Right, context),
-            TokenType.NotEqual => !AreEqual(Left, Right, context),
-
-            _ => base.EvaluateBoolean(context)
-        };
-    }
-
-    public override object Evaluate(ScriptContext context)
-    {
-        // Use optimized paths when possible
-        if (IsNumeric && Operator != TokenType.Plus)
-        {
-            return EvaluateNumber(context);
+            return ScriptValue.From(EvaluateNumber(frame));
         }
 
         if (IsBoolean)
         {
-            return EvaluateBoolean(context);
+            return ScriptValue.From(EvaluateBoolean(frame));
         }
 
-        // Fall back to object evaluation for string concatenation
-        var leftVal = Left.Evaluate(context);
-        var rightVal = Right.Evaluate(context);
+        throw Error($"unknown binary operator {Operator}");
+    }
+
+    /// <summary>
+    /// Arithmetic without building values; <c>and</c>/<c>or</c> fall back to the operand they return.
+    /// </summary>
+    public override double EvaluateNumber(ScriptFrame frame)
+    {
+        return Operator switch
+        {
+            TokenType.Plus  => ArithmeticOperand(Left, frame) + ArithmeticOperand(Right, frame),
+            TokenType.Minus => ArithmeticOperand(Left, frame) - ArithmeticOperand(Right, frame),
+            TokenType.Star  => ArithmeticOperand(Left, frame) * ArithmeticOperand(Right, frame),
+            TokenType.Slash => DivideNumbers(ArithmeticOperand(Left, frame), ArithmeticOperand(Right, frame)),
+            _               => base.EvaluateNumber(frame)
+        };
+    }
+
+    /// <summary>
+    /// Truthiness without building values for comparisons and logical operators.
+    /// </summary>
+    public override bool EvaluateBoolean(ScriptFrame frame)
+    {
+        return Operator switch
+        {
+            // Truthiness of `a and b` / `a or b` is the truthiness of the operand returned.
+            TokenType.And => Left.EvaluateBoolean(frame) && Right.EvaluateBoolean(frame),
+            TokenType.Or  => Left.EvaluateBoolean(frame) || Right.EvaluateBoolean(frame),
+
+            TokenType.Less or TokenType.LessEqual or TokenType.Greater or TokenType.GreaterEqual =>
+                Compare(frame),
+
+            TokenType.Equal    => AreEqual(frame),
+            TokenType.NotEqual => !AreEqual(frame),
+
+            _ => base.EvaluateBoolean(frame)
+        };
+    }
+
+    public override string EvaluateString(ScriptFrame frame)
+    {
+        if (Operator == TokenType.Concat)
+        {
+            return string.Concat(ConcatOperand(Left, frame), ConcatOperand(Right, frame));
+        }
+
+        return base.EvaluateString(frame);
+    }
+
+    private double ArithmeticOperand(ExpressionNode operand, ScriptFrame frame)
+    {
+        if (operand.IsNumeric)
+        {
+            return operand.EvaluateNumber(frame);
+        }
+
+        var value = operand.Evaluate(frame);
+        if (value.Kind != ScriptValueKind.Number)
+        {
+            throw Error($"attempt to perform arithmetic on a {value.TypeName} value");
+        }
+
+        return value.Number;
+    }
+
+    private string ConcatOperand(ExpressionNode operand, ScriptFrame frame)
+    {
+        if (operand.IsString)
+        {
+            return operand.EvaluateString(frame);
+        }
+
+        var value = operand.Evaluate(frame);
+        return value.Kind switch
+        {
+            ScriptValueKind.String => (string)value.Object,
+            ScriptValueKind.Number => ScriptValue.FormatNumber(value.Number),
+            _                      => throw Error($"attempt to concatenate a {value.TypeName} value")
+        };
+    }
+
+    /// <summary>
+    /// Ordering: numbers numerically, strings ordinally; nil or mixed kinds are runtime errors.
+    /// </summary>
+    private bool Compare(ScriptFrame frame)
+    {
+        if (Left.IsNumeric && Right.IsNumeric)
+        {
+            return CompareNumbers(Left.EvaluateNumber(frame), Right.EvaluateNumber(frame));
+        }
+
+        var left = Left.Evaluate(frame);
+        var right = Right.Evaluate(frame);
+
+        if (left.Kind == ScriptValueKind.Number && right.Kind == ScriptValueKind.Number)
+        {
+            return CompareNumbers(left.Number, right.Number);
+        }
+
+        if (left.Kind != ScriptValueKind.String || right.Kind != ScriptValueKind.String)
+        {
+            throw Error($"attempt to compare {left.TypeName} with {right.TypeName}");
+        }
+
+        var order = string.CompareOrdinal((string)left.Object, (string)right.Object);
 
         return Operator switch
         {
-            TokenType.Plus => Add(leftVal, rightVal),
-            _ => throw new InvalidOperationException($"Unknown binary operator: {Operator}")
+            TokenType.Less      => order < 0,
+            TokenType.LessEqual => order <= 0,
+            TokenType.Greater   => order > 0,
+            _                   => order >= 0
         };
+    }
+
+    private bool CompareNumbers(double left, double right) =>
+        Operator switch
+        {
+            TokenType.Less      => left < right,
+            TokenType.LessEqual => left <= right,
+            TokenType.Greater   => left > right,
+            _                   => left >= right
+        };
+
+    /// <summary>
+    /// Lua equality: never fails; different kinds are unequal.
+    /// </summary>
+    private bool AreEqual(ScriptFrame frame)
+    {
+        if (Left.IsNumeric && Right.IsNumeric)
+        {
+            return Left.EvaluateNumber(frame) == Right.EvaluateNumber(frame);
+        }
+
+        if (Left.IsBoolean && Right.IsBoolean)
+        {
+            return Left.EvaluateBoolean(frame) == Right.EvaluateBoolean(frame);
+        }
+
+        var left = Left.Evaluate(frame);
+        var right = Right.Evaluate(frame);
+        return ScriptValue.RawEquals(left, right);
     }
 
     private static double DivideNumbers(double left, double right)
     {
         return right == 0 ? 0.0 : left / right;
-    }
-
-    private static object Add(object left, object right)
-    {
-        // String concatenation
-        if (left is string || right is string)
-        {
-            return $"{left}{right}";
-        }
-
-        return ToDouble(left) + ToDouble(right);
-    }
-
-    private static bool AreEqual(ExpressionNode left, ExpressionNode right, ScriptContext context)
-    {
-        // Optimize for numeric comparisons
-        if (left.IsNumeric && right.IsNumeric)
-        {
-            return Math.Abs(left.EvaluateNumber(context) - right.EvaluateNumber(context)) < 0.0001;
-        }
-
-        // Optimize for boolean comparisons
-        if (left.IsBoolean && right.IsBoolean)
-        {
-            return left.EvaluateBoolean(context) == right.EvaluateBoolean(context);
-        }
-
-        // Fall back to object comparison
-        var leftVal = left.Evaluate(context);
-        var rightVal = right.Evaluate(context);
-
-        if (leftVal == null && rightVal == null) return true;
-        if (leftVal == null || rightVal == null) return false;
-
-        // String comparison
-        if (leftVal is string ls && rightVal is string rs)
-        {
-            return string.Equals(ls, rs, StringComparison.OrdinalIgnoreCase);
-        }
-
-        // Boolean comparison
-        if (leftVal is bool lb && rightVal is bool rb)
-        {
-            return lb == rb;
-        }
-
-        // Numeric comparison
-        return Math.Abs(ToDouble(leftVal) - ToDouble(rightVal)) < 0.0001;
-    }
-
-    private static double ToDouble(object value)
-    {
-        return value switch
-        {
-            double d => d,
-            int i => i,
-            float f => f,
-            long l => l,
-            string s => double.TryParse(s, out var d) ? d : 0,
-            bool b => b ? 1 : 0,
-            _ => 0
-        };
     }
 }
 
@@ -558,27 +564,44 @@ public class UnaryExpression : ExpressionNode
     public override bool IsNumeric => Operator == TokenType.Minus;
     public override bool IsBoolean => Operator == TokenType.Not;
 
-    public override double EvaluateNumber(ScriptContext context)
+    public override double EvaluateNumber(ScriptFrame frame)
     {
-        return Operator == TokenType.Minus
-            ? -Operand.EvaluateNumber(context)
-            : base.EvaluateNumber(context);
+        if (Operator != TokenType.Minus)
+        {
+            return base.EvaluateNumber(frame);
+        }
+
+        if (Operand.IsNumeric)
+        {
+            return -Operand.EvaluateNumber(frame);
+        }
+
+        var value = Operand.Evaluate(frame);
+        if (value.Kind != ScriptValueKind.Number)
+        {
+            throw Error($"attempt to perform arithmetic on a {value.TypeName} value");
+        }
+
+        return -value.Number;
     }
 
-    public override bool EvaluateBoolean(ScriptContext context)
+    public override bool EvaluateBoolean(ScriptFrame frame)
     {
-        return Operator == TokenType.Not
-            ? !Operand.EvaluateBoolean(context)
-            : base.EvaluateBoolean(context);
+        if (Operator == TokenType.Not)
+        {
+            return !Operand.EvaluateBoolean(frame);
+        }
+
+        return base.EvaluateBoolean(frame);
     }
 
-    public override object Evaluate(ScriptContext context)
+    public override ScriptValue Evaluate(ScriptFrame frame)
     {
         return Operator switch
         {
-            TokenType.Not => EvaluateBoolean(context),
-            TokenType.Minus => EvaluateNumber(context),
-            _ => throw new InvalidOperationException($"Unknown unary operator: {Operator}")
+            TokenType.Not   => ScriptValue.From(EvaluateBoolean(frame)),
+            TokenType.Minus => ScriptValue.From(EvaluateNumber(frame)),
+            _               => throw Error($"unknown unary operator {Operator}")
         };
     }
 }
@@ -607,75 +630,50 @@ public class FunctionCallExpression : ExpressionNode
     public override bool IsNumeric => _isNumeric;
     public override bool IsBoolean => _isBoolean;
 
-    public override double EvaluateNumber(ScriptContext context)
+    public override double EvaluateNumber(ScriptFrame frame)
     {
         return _isNumeric
-            ? BuiltInFunctions.InvokeNumeric(FunctionName, Arguments, context)
-            : base.EvaluateNumber(context);
+            ? BuiltInFunctions.InvokeNumeric(FunctionName, Arguments, frame)
+            : base.EvaluateNumber(frame);
     }
 
-    public override bool EvaluateBoolean(ScriptContext context)
+    public override bool EvaluateBoolean(ScriptFrame frame)
     {
         return _isBoolean
-            ? BuiltInFunctions.InvokeBoolean(FunctionName, Arguments, context)
-            : base.EvaluateBoolean(context);
+            ? BuiltInFunctions.InvokeBoolean(FunctionName, Arguments, frame)
+            : base.EvaluateBoolean(frame);
     }
 
-    public override string EvaluateString(ScriptContext context)
+    public override string EvaluateString(ScriptFrame frame)
     {
         return _isString
-            ? BuiltInFunctions.InvokeString(FunctionName, Arguments, context)
-            : base.EvaluateString(context);
+            ? BuiltInFunctions.InvokeString(FunctionName, Arguments, frame)
+            : base.EvaluateString(frame);
     }
 
-    public override object Evaluate(ScriptContext context)
+    public override ScriptValue Evaluate(ScriptFrame frame)
     {
-        // Use optimized paths when possible to avoid boxing
         if (_isNumeric)
         {
-            return BuiltInFunctions.InvokeNumeric(FunctionName, Arguments, context);
+            return ScriptValue.From(BuiltInFunctions.InvokeNumeric(FunctionName, Arguments, frame));
         }
 
         if (_isBoolean)
         {
-            return BuiltInFunctions.InvokeBoolean(FunctionName, Arguments, context);
+            return ScriptValue.From(BuiltInFunctions.InvokeBoolean(FunctionName, Arguments, frame));
         }
 
         if (_isString)
         {
-            return BuiltInFunctions.InvokeString(FunctionName, Arguments, context);
+            return ScriptValue.From(BuiltInFunctions.InvokeString(FunctionName, Arguments, frame));
         }
 
-        return BuiltInFunctions.Invoke(FunctionName, Arguments, context);
+        return BuiltInFunctions.Invoke(FunctionName, Arguments, frame);
     }
 }
 
 /// <summary>
-/// A conditional expression (if ... then ... else ...).
-/// </summary>
-public class ConditionalExpression : ExpressionNode
-{
-    public ExpressionNode Condition { get; }
-    public ExpressionNode ThenBranch { get; }
-    public ExpressionNode ElseBranch { get; }
-
-    public ConditionalExpression(ExpressionNode condition, ExpressionNode thenBranch, ExpressionNode elseBranch)
-    {
-        Condition = condition;
-        ThenBranch = thenBranch;
-        ElseBranch = elseBranch;
-    }
-
-    public override object Evaluate(ScriptContext context)
-    {
-        return Condition.EvaluateBoolean(context)
-            ? ThenBranch.Evaluate(context)
-            : ElseBranch.Evaluate(context);
-    }
-}
-
-/// <summary>
-/// A grouped expression (parentheses).
+/// A grouped expression (parentheses). Forwards every typed path to its inner expression.
 /// </summary>
 public class GroupExpression : ExpressionNode
 {
@@ -686,5 +684,15 @@ public class GroupExpression : ExpressionNode
         Inner = inner;
     }
 
-    public override object Evaluate(ScriptContext context) => Inner.Evaluate(context);
+    public override bool IsNumeric => Inner.IsNumeric;
+    public override bool IsBoolean => Inner.IsBoolean;
+    public override bool IsString => Inner.IsString;
+
+    public override ScriptValue Evaluate(ScriptFrame frame) => Inner.Evaluate(frame);
+
+    public override bool EvaluateBoolean(ScriptFrame frame) => Inner.EvaluateBoolean(frame);
+
+    public override double EvaluateNumber(ScriptFrame frame) => Inner.EvaluateNumber(frame);
+
+    public override string EvaluateString(ScriptFrame frame) => Inner.EvaluateString(frame);
 }
