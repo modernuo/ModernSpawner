@@ -81,11 +81,12 @@ internal static class ScriptGumpSave
     /// Adds a script field at (<paramref name="x" />, <paramref name="y" />): <see cref="FieldLines" /> limited text
     /// entries at ids <paramref name="firstTextId" /> onwards holding the stored source's lines, or, for a source the
     /// field cannot hold, a read-only label with its first line and a note on where to edit it; then the source's
-    /// compile status as <paramref name="kind" />.
+    /// compile status as <paramref name="kind" /> with <paramref name="behaviorName" />'s functions in scope.
     /// </summary>
     /// <returns>The y just below the field.</returns>
     public static int AddScriptField(
-        ref DynamicGumpBuilder builder, int x, int y, int width, int firstTextId, string source, ScriptKind kind
+        ref DynamicGumpBuilder builder, int x, int y, int width, int firstTextId, string source, ScriptKind kind,
+        string behaviorName
     )
     {
         builder.AddImageTiled(x, y, width, BoxHeight, 0xA40);
@@ -108,12 +109,14 @@ internal static class ScriptGumpSave
             builder.AddHtml(x + 4, y + 2, width - 8, BoxHeight - 4, ReadOnlyText(source), "#A0A0A0");
         }
 
-        AddStatus(ref builder, x, y + BoxHeight + 2, width, source, kind);
+        AddStatus(ref builder, x, y + BoxHeight + 2, width, source, kind, behaviorName);
         return y + FieldHeight;
     }
 
     /// <summary>The compile status of a source: <c>(none)</c>, <c>OK</c>, or its first error and where it is.</summary>
-    private static void AddStatus(ref DynamicGumpBuilder builder, int x, int y, int width, string source, ScriptKind kind)
+    private static void AddStatus(
+        ref DynamicGumpBuilder builder, int x, int y, int width, string source, ScriptKind kind, string behaviorName
+    )
     {
         if (string.IsNullOrWhiteSpace(source))
         {
@@ -121,7 +124,7 @@ internal static class ScriptGumpSave
             return;
         }
 
-        var compiled = ScriptCompiler.Compile(source, kind);
+        var compiled = ScriptCompiler.Compile(source, kind, behaviorName);
         if (compiled.IsValid)
         {
             builder.AddHtml(x, y, width, LineHeight, "OK", "#00FF00");
@@ -289,10 +292,12 @@ internal static class ScriptGumpSave
 
     /// <summary>
     /// Checks a script for an entry that does not exist yet, so a refused one never leaves a half-configured entry
-    /// behind. Returns false, after reporting, when <see cref="ModernSpawnerEntry.TrySetScript" /> would refuse it.
+    /// behind. Returns false, after reporting, when <see cref="ModernSpawnerEntry.TrySetScript" /> would refuse it;
+    /// <paramref name="behaviorName" /> is the spawner's, whose functions the script may call.
     /// </summary>
     public static bool CanCreateEntryWith(
-        EntryScriptHook hook, string hookName, string text, Mobile from, Action<string> report = null
+        EntryScriptHook hook, string hookName, string text, Mobile from, Action<string> report = null,
+        string behaviorName = null
     )
     {
         var source = text?.Trim();
@@ -307,7 +312,7 @@ internal static class ScriptGumpSave
             return false;
         }
 
-        var compiled = ScriptCompiler.Compile(source, ModernSpawnerEntry.KindOf(hook));
+        var compiled = ScriptCompiler.Compile(source, ModernSpawnerEntry.KindOf(hook), behaviorName);
         if (compiled.IsValid)
         {
             return true;

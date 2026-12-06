@@ -248,7 +248,7 @@ public class SpawnerEntryWizardGump : DynamicGump
 
         y = ScriptGumpSave.AddScriptField(
             ref builder, 20, y, Width - 40, firstTextId, _pending?[(int)hook] ?? _entry.GetScriptSource(hook),
-            ModernSpawnerEntry.KindOf(hook)
+            ModernSpawnerEntry.KindOf(hook), _spawner.ScriptBehaviorName
         );
         return y + 6;
     }

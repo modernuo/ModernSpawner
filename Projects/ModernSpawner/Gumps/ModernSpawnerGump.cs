@@ -302,7 +302,9 @@ public class ModernSpawnerGump : DynamicGump
 
                 // A new entry whose script is refused is not created at all.
                 if (entryIndex >= ocount
-                    && !ScriptGumpSave.CanCreateEntryWith(EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report))
+                    && !ScriptGumpSave.CanCreateEntryWith(
+                        EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report, _spawner.ScriptBehaviorName
+                    ))
                 {
                     return;
                 }

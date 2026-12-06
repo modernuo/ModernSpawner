@@ -31,11 +31,12 @@ public abstract class TriggerBase : ITrigger
     /// <inheritdoc />
     public CycleMode Mode { get; set; } = CycleMode.Now;
 
-    // The compiled when: condition, kept beside WhenSource and compiled on first use.
+    // The compiled when: condition, kept beside WhenSource and compiled on first use. It sees built-ins only
+    // (D-d), so it compiles with no behaviour name.
     private ScriptSlot _when;
 
     /// <inheritdoc />
-    public CompiledScript When => WhenSource == null ? null : _when.Get(WhenSource, ScriptKind.TriggerWhen, Spawner);
+    public CompiledScript When => WhenSource == null ? null : _when.Get(WhenSource, ScriptKind.TriggerWhen, null, Spawner);
 
     /// <summary>
     /// The raw text of the <c>when:</c> token, kept so <see cref="Serialize" /> can write back exactly

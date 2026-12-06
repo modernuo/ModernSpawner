@@ -75,7 +75,7 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
     [Fact]
     public void Binding_PureFunctionResult_ReachesCondition()
     {
-        _spawner.Behavior = new TestWaves();
+        _spawner.SetBehaviorFromImport("TestWaves", null);
 
         Assert.True(
             ScriptRunner.EvaluateCondition(
@@ -92,7 +92,7 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
     [Fact]
     public void Binding_BehaviorFunction_RunsOnAttachedInstance()
     {
-        _spawner.Behavior = new TestWaves();
+        _spawner.SetBehaviorFromImport("TestWaves", null);
         TestWaves.Calls = 0;
 
         var result = ScriptRunner.Run(
@@ -106,7 +106,7 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
     [Fact]
     public void Binding_FunctionThrows_ScriptFails()
     {
-        _spawner.Behavior = new TestWaves();
+        _spawner.SetBehaviorFromImport("TestWaves", null);
 
         var result = ScriptRunner.Run(
             ScriptCompiler.Compile("boom()", ScriptKind.Activate, "TestWaves"), _spawner, null, null, null
@@ -120,7 +120,7 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
     {
         Assert.True(SpawnerBehaviors.TryGet("TestWaves", out var info));
         Assert.True(info.TryGetFunction("boom", out var boom));
-        _spawner.Behavior = new TestWaves();
+        _spawner.SetBehaviorFromImport("TestWaves", null);
         var frame = Frame();
 
         var error = Assert.Throws<ScriptActionError>(() => boom.Invoke(frame, []));
@@ -137,7 +137,7 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
         var error = Assert.Throws<ScriptActionError>(() => bump.Invoke(frame, []));
         Assert.Equal("'bump': behaviour 'TestWaves' is not attached", error.Message);
 
-        _spawner.Behavior = new TestOther();
+        _spawner.SetBehaviorFromImport("TestOther", null);
         Assert.Throws<ScriptActionError>(() => bump.Invoke(frame, []));
 
         Assert.Equal(
@@ -171,7 +171,7 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
         [ScriptFunction("level", Pure = true, Result = ScriptValueKind.Number)]
         public ScriptValue Level(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.From(7.0);
 
-        [ScriptFunction("take2",MinArgs = 1, MaxArgs = 1)]
+        [ScriptFunction("take2", MinArgs = 1, MaxArgs = 1)]
         public ScriptValue Take2(ScriptFrame frame, ExpressionNode[] args) => ScriptValue.Nil;
 
         [ScriptFunction("boom")]

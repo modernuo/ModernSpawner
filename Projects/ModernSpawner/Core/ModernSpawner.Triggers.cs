@@ -411,7 +411,7 @@ public partial class ModernSpawner
         {
             var mobile = _runNowMobile;
             ClearRunNow();
-            RunCycleCore(ResolveMobile(mobile), true);
+            RunCycleCore(ResolveMobile(mobile), true, true);
         }
 
         // A cycle can buy more cycles through its scripts; RunCycleCore has already asked for the
@@ -471,7 +471,7 @@ public partial class ModernSpawner
         // deadlines; only a mode:now event drain bypasses them.
         if (_eventCount == 0)
         {
-            if (!RunCycleCore(null, false))
+            if (!RunCycleCore(null, false, false))
             {
                 // A group spawner whose pack is still alive parks until removal, exactly as T1 does,
                 // rather than arming a timer that would only park again.
@@ -575,6 +575,10 @@ public partial class ModernSpawner
             return;
         }
 
+        // Review focus 4: attached here rather than at deserialization, so a behaviour's settings can name
+        // spawners that were read after this one.
+        AttachStoredBehavior();
+
         if (!_triggerActivated)
         {
             // L2: a deactivated spawner holds no cycles.
@@ -596,7 +600,9 @@ public partial class ModernSpawner
     /// <param name="bypassDeadlines">Whether the cycle ignores per-entry deadlines.</param>
     /// <returns>True when the cycle ran; false when the caller must keep the slot.</returns>
     private bool RunCycle(PendingCycle slot, bool bypassDeadlines) =>
-        RunCycleCore(slot == null ? null : ResolveMobile(slot.TriggeringMobile), bypassDeadlines);
+        slot == null
+            ? RunCycleCore(null, bypassDeadlines, false)
+            : RunCycleCore(ResolveMobile(slot.TriggeringMobile), bypassDeadlines, true);
 
     /// <summary>
     /// Runs one cycle body with <paramref name="triggeringMobile" /> bound to it, then drains whatever
@@ -611,8 +617,12 @@ public partial class ModernSpawner
     /// </remarks>
     /// <param name="triggeringMobile">The mobile the cycle belongs to, or null.</param>
     /// <param name="bypassDeadlines">Whether the cycle ignores per-entry deadlines.</param>
+    /// <param name="triggered">
+    /// Whether an event bought the cycle (a queued slot or a run-now request), so the behaviour's
+    /// <see cref="Behaviors.SpawnerBehavior.OnTriggered" /> follows it, vetoed or not (D-g).
+    /// </param>
     /// <returns>True when the cycle ran.</returns>
-    private bool RunCycleCore(Mobile triggeringMobile, bool bypassDeadlines)
+    private bool RunCycleCore(Mobile triggeringMobile, bool bypassDeadlines, bool triggered)
     {
         if (_isRunningCycle)
         {
@@ -630,6 +640,7 @@ public partial class ModernSpawner
             }
         }
 
+        var behavior = Behavior;
         var previous = _cycleTriggeringMobile;
         _cycleTriggeringMobile = triggeringMobile;
         _isRunningCycle = true;
@@ -649,6 +660,11 @@ public partial class ModernSpawner
         {
             _isRunningCycle = false;
             _cycleTriggeringMobile = previous;
+        }
+
+        if (triggered)
+        {
+            InvokeBehavior(behavior, BehaviorCallback.Triggered, mobile: triggeringMobile);
         }
 
         // Anything the cycle's scripts bought while it was running was queued rather than nested, so

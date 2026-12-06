@@ -56,7 +56,7 @@ public partial class ModernSpawner
     /// script, which never runs.
     /// </summary>
     public CompiledScript GetScript(SpawnerScriptHook hook) =>
-        SlotOf(hook).Get(GetScriptSource(hook), KindOf(hook), this);
+        SlotOf(hook).Get(GetScriptSource(hook), KindOf(hook), ScriptBehaviorName, this);
 
     /// <summary>
     /// Saves a hook's script for <paramref name="editor" />. Refuses an editor below
@@ -79,7 +79,7 @@ public partial class ModernSpawner
         }
 
         source = ScriptEditing.Normalize(source);
-        var compiled = ScriptCompiler.Compile(source, KindOf(hook));
+        var compiled = ScriptCompiler.Compile(source, KindOf(hook), ScriptBehaviorName);
         if (!compiled.IsValid)
         {
             errors = compiled.Errors;

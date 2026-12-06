@@ -151,7 +151,8 @@ public class ScriptsConfigGump : DynamicGump
 
         y = ScriptGumpSave.AddScriptField(
             ref builder, FieldX, y, FieldWidth, FirstTextId(hook),
-            _pending?[(int)hook] ?? _spawner.GetScriptSource(hook), ModernSpawner.KindOf(hook)
+            _pending?[(int)hook] ?? _spawner.GetScriptSource(hook), ModernSpawner.KindOf(hook),
+            _spawner.ScriptBehaviorName
         );
         return y + 10;
     }
