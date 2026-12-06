@@ -41,6 +41,7 @@ public abstract class ExpressionNode
         {
             ScriptValueKind.String => (string)value.Object,
             ScriptValueKind.Number => ScriptValue.FormatNumber(value.Number),
+            _ when value.IsEnum    => ScriptValue.EnumName((Enum)value.Object),
             _                      => throw Error($"string expected, got {value.TypeName}")
         };
     }
@@ -474,12 +475,14 @@ public class BinaryExpression : ExpressionNode
         {
             ScriptValueKind.String => (string)value.Object,
             ScriptValueKind.Number => ScriptValue.FormatNumber(value.Number),
+            _ when value.IsEnum    => ScriptValue.EnumName((Enum)value.Object),
             _                      => throw Error($"attempt to concatenate a {value.TypeName} value")
         };
     }
 
     /// <summary>
-    /// Ordering: numbers numerically, strings ordinally; nil or mixed kinds are runtime errors.
+    /// Ordering: numbers (and enums, by underlying value) numerically, strings ordinally; nil, mixed kinds,
+    /// enum against string and enums of different types are runtime errors.
     /// </summary>
     private bool Compare(ScriptFrame frame)
     {
@@ -491,9 +494,9 @@ public class BinaryExpression : ExpressionNode
         var left = Left.Evaluate(frame);
         var right = Right.Evaluate(frame);
 
-        if (left.Kind == ScriptValueKind.Number && right.Kind == ScriptValueKind.Number)
+        if (ScriptValue.TryGetOrderingNumbers(left, right, out var l, out var r))
         {
-            return CompareNumbers(left.Number, right.Number);
+            return CompareNumbers(l, r);
         }
 
         if (left.Kind != ScriptValueKind.String || right.Kind != ScriptValueKind.String)

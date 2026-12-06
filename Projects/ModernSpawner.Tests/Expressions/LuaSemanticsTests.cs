@@ -139,6 +139,97 @@ public class LuaSemanticsTests
         Assert.False(Parse("trigMob and trigMob.Karma < 0").EvaluateBoolean(new ScriptFrame()));
     }
 
+    /// <summary>A node yielding a real enum value, as a property read of an enum-typed property would.</summary>
+    private sealed class EnumValueExpression : ExpressionNode
+    {
+        private readonly SpawnCycleMode _value;
+
+        public EnumValueExpression(SpawnCycleMode value) => _value = value;
+
+        public override ScriptValue Evaluate(ScriptFrame frame) => ScriptValue.FromObject(_value);
+    }
+
+    private static bool EvaluateEnum(SpawnCycleMode value, TokenType op, string right) =>
+        new BinaryExpression(new EnumValueExpression(value), op, Parse(right)).EvaluateBoolean(new ScriptFrame());
+
+    [Fact]
+    public void Enum_IsOther()
+    {
+        Assert.Equal(ScriptValueKind.Other, ScriptValue.FromObject(SpawnCycleMode.Sequential).Kind);
+    }
+
+    [Theory]
+    [InlineData(TokenType.Equal, "1", true)]
+    [InlineData(TokenType.Equal, "0", false)]
+    [InlineData(TokenType.NotEqual, "0", true)]
+    [InlineData(TokenType.Greater, "0", true)]
+    [InlineData(TokenType.GreaterEqual, "1", true)]
+    [InlineData(TokenType.Less, "1", false)]
+    [InlineData(TokenType.LessEqual, "1", true)]
+    public void Enum_ComparesWithNumber_ByUnderlyingValue(TokenType op, string number, bool expected)
+    {
+        Assert.Equal(expected, EvaluateEnum(SpawnCycleMode.Sequential, op, number));
+    }
+
+    [Theory]
+    [InlineData("\"Sequential\"", true)]
+    [InlineData("\"sequential\"", true)]
+    [InlineData("\"Random\"", false)]
+    public void Enum_EqualsString_ByNameIgnoringCase(string name, bool expected)
+    {
+        Assert.Equal(expected, EvaluateEnum(SpawnCycleMode.Sequential, TokenType.Equal, name));
+        Assert.Equal(!expected, EvaluateEnum(SpawnCycleMode.Sequential, TokenType.NotEqual, name));
+    }
+
+    [Fact]
+    public void Enum_OrderedAgainstString_IsRuntimeError()
+    {
+        Assert.Throws<ScriptRuntimeError>(() => EvaluateEnum(SpawnCycleMode.Sequential, TokenType.Less, "\"Random\""));
+    }
+
+    [Fact]
+    public void Enum_AgainstEnum_SameTypeByValue_DifferentTypeUnequalAndUnordered()
+    {
+        var frame = new ScriptFrame();
+        var same = new BinaryExpression(
+            new EnumValueExpression(SpawnCycleMode.Sequential), TokenType.Greater,
+            new EnumValueExpression(SpawnCycleMode.Random)
+        );
+        Assert.True(same.EvaluateBoolean(frame));
+
+        Assert.True(ScriptValue.RawEquals(
+            ScriptValue.FromObject(SpawnCycleMode.Random), ScriptValue.FromObject(SpawnCycleMode.Random)
+        ));
+        Assert.False(ScriptValue.RawEquals(
+            ScriptValue.FromObject(SpawnCycleMode.Random), ScriptValue.FromObject(System.DayOfWeek.Sunday)
+        ));
+        Assert.False(ScriptValue.TryGetOrderingNumbers(
+            ScriptValue.FromObject(SpawnCycleMode.Random), ScriptValue.FromObject(System.DayOfWeek.Sunday), out _, out _
+        ));
+    }
+
+    [Fact]
+    public void Enum_Concat_UsesName()
+    {
+        var node = new BinaryExpression(Parse("\"mode \""), TokenType.Concat, new EnumValueExpression(SpawnCycleMode.Sequential));
+        Assert.Equal("mode Sequential", node.Evaluate(new ScriptFrame()).Object);
+    }
+
+    [Fact]
+    public void Enum_ToNumber_ReadsWithoutAllocating()
+    {
+        object boxed = SpawnCycleMode.Sequential;
+        var value = (System.Enum)boxed;
+        ScriptValue.EnumToNumber(value);
+
+        var before = System.GC.GetAllocatedBytesForCurrentThread();
+        var number = ScriptValue.EnumToNumber(value);
+        var after = System.GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(1.0, number);
+        Assert.Equal(before, after);
+    }
+
     [Fact]
     public void InlineIf_IsParseError()
     {

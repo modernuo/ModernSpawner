@@ -101,12 +101,27 @@ public readonly struct ScriptValue
             _                       => "value"
         };
 
+    /// <summary>True when this is an enum value (carried as <see cref="ScriptValueKind.Other" />).</summary>
+    public bool IsEnum => Kind == ScriptValueKind.Other && Object is Enum;
+
     /// <summary>
     /// Lua <c>==</c>: never fails. Values of different kinds are unequal, entities compare by reference,
-    /// strings ordinally, and other CLR values by <see cref="object.Equals(object, object)" />.
+    /// strings ordinally, and other CLR values by <see cref="object.Equals(object, object)" />. Enums are
+    /// the exception: an enum equals a number with its underlying value, a string naming it
+    /// (case-insensitive), or an enum of the same type with the same value.
     /// </summary>
     public static bool RawEquals(in ScriptValue left, in ScriptValue right)
     {
+        if (left.IsEnum)
+        {
+            return EnumEquals((Enum)left.Object, right);
+        }
+
+        if (right.IsEnum)
+        {
+            return EnumEquals((Enum)right.Object, left);
+        }
+
         if (left.Kind != right.Kind)
         {
             return false;
@@ -121,6 +136,84 @@ public readonly struct ScriptValue
             ScriptValueKind.Entity  => ReferenceEquals(left.Object, right.Object),
             _                       => Equals(left.Object, right.Object)
         };
+    }
+
+    private static bool EnumEquals(Enum value, in ScriptValue other)
+    {
+        return other.Kind switch
+        {
+            ScriptValueKind.Number => EnumToNumber(value) == other.Number,
+            ScriptValueKind.String => string.Equals(EnumName(value), (string)other.Object, StringComparison.OrdinalIgnoreCase),
+            ScriptValueKind.Other  => other.Object is Enum e && e.GetType() == value.GetType() &&
+                                      EnumToNumber(value) == EnumToNumber(e),
+            _                      => false
+        };
+    }
+
+    /// <summary>
+    /// The operands of an ordering comparison as numbers, when both are numbers or enums and any enums
+    /// share a type. False for every other pairing, which the caller reports as a runtime error.
+    /// </summary>
+    public static bool TryGetOrderingNumbers(in ScriptValue left, in ScriptValue right, out double l, out double r)
+    {
+        l = 0;
+        r = 0;
+
+        if (left.IsEnum && right.IsEnum && left.Object.GetType() != right.Object.GetType())
+        {
+            return false;
+        }
+
+        return TryGetOrderingNumber(left, out l) && TryGetOrderingNumber(right, out r);
+    }
+
+    private static bool TryGetOrderingNumber(in ScriptValue value, out double number)
+    {
+        if (value.Kind == ScriptValueKind.Number)
+        {
+            number = value.Number;
+            return true;
+        }
+
+        if (value.IsEnum)
+        {
+            number = EnumToNumber((Enum)value.Object);
+            return true;
+        }
+
+        number = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// An enum's name, or its formatted value when it has no single name (a flags combination).
+    /// </summary>
+    public static string EnumName(Enum value) => Enum.GetName(value.GetType(), value) ?? value.ToString();
+
+    /// <summary>
+    /// An enum's underlying integral value, read straight out of the box without allocating.
+    /// </summary>
+    public static double EnumToNumber(Enum value)
+    {
+        ref var data = ref Unsafe.As<RawData>(value).Data;
+        return Type.GetTypeCode(value.GetType()) switch
+        {
+            TypeCode.SByte  => Unsafe.As<byte, sbyte>(ref data),
+            TypeCode.Byte   => data,
+            TypeCode.Int16  => Unsafe.As<byte, short>(ref data),
+            TypeCode.UInt16 => Unsafe.As<byte, ushort>(ref data),
+            TypeCode.Int32  => Unsafe.As<byte, int>(ref data),
+            TypeCode.UInt32 => Unsafe.As<byte, uint>(ref data),
+            TypeCode.Int64  => Unsafe.As<byte, long>(ref data),
+            TypeCode.UInt64 => Unsafe.As<byte, ulong>(ref data),
+            _               => Convert.ToDouble(value, CultureInfo.InvariantCulture)
+        };
+    }
+
+    /// <summary>Overlays a boxed value so its payload can be read by reference.</summary>
+    private sealed class RawData
+    {
+        public byte Data;
     }
 
     /// <summary>
