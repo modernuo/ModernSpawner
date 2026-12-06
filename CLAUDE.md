@@ -26,7 +26,7 @@ pull requests; until a PR merges, the submodule may be pinned to that PR's head 
 
 ```sh
 dotnet build ModernSpawner.slnx            # builds ModernUO Server/UOContent from the submodule too
-dotnet test Projects/ModernSpawner.Tests   # 626 tests; the lifecycle collection boots a ModernUO test server
+dotnet test Projects/ModernSpawner.Tests   # the lifecycle collection boots a ModernUO test server
 dotnet build -c Analyze                    # analyzers + Rules.ruleset
 ```
 

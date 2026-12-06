@@ -2,10 +2,9 @@
 
 Advanced spawner engine for [ModernUO](https://github.com/modernuo/ModernUO), built to replace XmlSpawner.
 
-**Status: pre-release, under active rebuild.** The code compiles and 599 unit tests pass, but the runtime
-spawn path has known structural defects and the staff gumps are broken. Do not deploy on a live shard yet.
-See `dev-docs/product-spec.md` for the target and `docs/feature-audit.md` (local, uncommitted) for the
-current state.
+**Status: pre-release, under active rebuild.** Do not deploy on a live shard yet. `dev-docs/product-spec.md`
+§5 lists every v1 feature with its current status on `main` (Done, Partial or Not started), and §9 lists
+the release criteria.
 
 ## What it adds over the stock ModernUO `Spawner`
 
