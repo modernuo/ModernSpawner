@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Development host for hot reload, never shipped: ModernUO's own entry point (Application.cs, compiled
+    from the submodule) with ModernSpawner and ModernSpawner.Preview in its build graph, so
+    `dotnet watch` applies edits to them in the running server. A DynamicGump rebuilds its layout on
+    every send, so an edited gump shows on the next [GumpPreview with no restart.
+
+    The references to UOContent, ModernSpawner and the preview are graph-only (as ModernUO's Application
+    does for UOContent): the server loads them at runtime through Data/assemblies.json, and the shard's
+    assemblyDirectories put ModernSpawner.Preview's build output first, so it loads the very builds
+    dotnet watch patches. The shard staging and launch scripts are local (gitignored tools/).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ModernUO</AssemblyName>
+    <RootNamespace>Server</RootNamespace>
+    <StartupObject>Server.Application</StartupObject>
+    <IsPackable>false</IsPackable>
+    <TestShardDir Condition="'$(TestShardDir)'==''">$(MSBuildThisFileDirectory)../../.testshard/</TestShardDir>
+    <OutDir>$(TestShardDir)</OutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModernUORoot)Projects/Application/Application.cs" Link="Application.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(ModernUORoot)Projects/Server/Server.csproj" />
+    <ProjectReference Include="$(ModernUORoot)Projects/UOContent/UOContent.csproj" Private="false" PrivateAssets="All" IncludeAssets="None" />
+    <ProjectReference Include="../ModernSpawner/ModernSpawner.csproj" Private="false" PrivateAssets="All" IncludeAssets="None" />
+    <ProjectReference Include="../ModernSpawner.Preview/ModernSpawner.Preview.csproj" Private="false" PrivateAssets="All" IncludeAssets="None" />
+  </ItemGroup>
+</Project>

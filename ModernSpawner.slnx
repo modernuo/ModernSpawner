@@ -10,6 +10,8 @@
     <Project Path="ModernUO/Projects/UOContent/UOContent.csproj" />
   </Folder>
   <Project Path="Projects/ModernSpawner/ModernSpawner.csproj" />
+  <Project Path="Projects/ModernSpawner.DevServer/ModernSpawner.DevServer.csproj" />
+  <Project Path="Projects/ModernSpawner.Preview/ModernSpawner.Preview.csproj" />
   <Project Path="Projects/ModernSpawner.Tests/ModernSpawner.Tests.csproj" />
   <Project Path="Projects/ModernSpawner.Benchmarks/ModernSpawner.Benchmarks.csproj">
     <Build Solution="Debug|*" Project="false" />

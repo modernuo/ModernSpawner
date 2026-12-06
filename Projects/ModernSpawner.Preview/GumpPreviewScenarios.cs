@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Server.Gumps;
+
+namespace Server.Engines.ModernSpawner.Preview;
+
+/// <summary>
+/// Named gump scenarios, shared by the layout tests and the <c>[GumpPreview</c> command so a screenshot
+/// and a layout check always describe the same state.
+/// </summary>
+public static class GumpPreviewScenarios
+{
+    public const string Minimal = "minimal";
+    public const string Full = "full";
+    public const string FullBehaviorTab = "full-behavior-tab";
+    public const string FullPage2 = "full-page-2";
+
+    public static readonly string[] GumpNames =
+    [
+        nameof(ModernSpawnerGump),
+        nameof(SpawnerSettingsGump),
+        nameof(SpawnerEntryWizardGump),
+        nameof(TriggerConfigGump),
+        nameof(ScriptsConfigGump),
+        nameof(ConditionBuilderGump),
+        nameof(PropertyBuilderGump),
+        nameof(SpawnerExportGump),
+        nameof(SpawnerImportGump)
+    ];
+
+    /// <summary>Every (gump, scenario) pair worth checking.</summary>
+    public static List<(string Gump, string Scenario)> Cases()
+    {
+        var cases = new List<(string, string)>();
+        foreach (var gump in GumpNames)
+        {
+            cases.Add((gump, Minimal));
+            cases.Add((gump, Full));
+        }
+
+        // States reached only through a button: the second settings tab opened first, the second trigger page.
+        cases.Add((nameof(SpawnerSettingsGump), FullBehaviorTab));
+        cases.Add((nameof(TriggerConfigGump), FullPage2));
+        return cases;
+    }
+
+    public static bool IsFull(string scenario) => scenario.StartsWith(Full, StringComparison.Ordinal);
+
+    public static ModernSpawner CreateSpawner(string scenario, Point3D location, Map map) =>
+        IsFull(scenario) ? CreateFull(location, map) : CreateMinimal(location, map);
+
+    public static ModernSpawner CreateMinimal(Point3D location, Map map)
+    {
+        var spawner = new ModernSpawner(1, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), 0, default, ["Rabbit"]);
+        spawner.MoveToWorld(location, map);
+        return spawner;
+    }
+
+    /// <summary>
+    /// The largest realistic spawner: many entries, a long name and notes, six triggers, every script.
+    /// </summary>
+    public static ModernSpawner CreateFull(Point3D location, Map map)
+    {
+        string[] names =
+        [
+            "Rabbit", "Orc", "OrcishLord", "OrcCaptain", "Ettin", "Troll", "FrostTroll", "Ogre", "OgreLord",
+            "Lich", "LichLord", "AncientLich", "Daemon", "Balron"
+        ];
+
+        var spawner = new ModernSpawner(6, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), 3, default, names);
+        spawner.MoveToWorld(location, map);
+        spawner.Name = "Northern orc fort, outer palisade and gatehouse";
+        spawner.Notes = "Rotates with the inner keep spawner; check the gate trigger after any edit.";
+        spawner.AddTriggerDefinition("proximity:8:true");
+        spawner.AddTriggerDefinition("kill:1:false:true:any:false:0");
+        spawner.AddTriggerDefinition("speech:aGVsbG8=:true:false:10:true:5");
+        spawner.AddTriggerDefinition("proximity:12:true:false:5:0");
+        spawner.AddTriggerDefinition("kill:3:false:true:any:false:0");
+        spawner.AddTriggerDefinition("proximity:4:true");
+        spawner.SetOnActivateScript("Spawner.Name == \"gate\"");
+        spawner.SetOnDeactivateScript("Spawner.Count > 2");
+        spawner.SetOnBeforeSpawnScript("Spawner.Count < 6");
+        spawner.SetOnAfterSpawnScript("Spawner.Count >= 1");
+        return spawner;
+    }
+
+    /// <returns>The gump, or null when <paramref name="gumpName" /> is not a ModernSpawner gump.</returns>
+    public static BaseGump CreateGump(string gumpName, ModernSpawner spawner, string scenario)
+    {
+        var entry = spawner.ModernEntries[0];
+        var full = IsFull(scenario);
+        return gumpName switch
+        {
+            nameof(ModernSpawnerGump)      => new ModernSpawnerGump(spawner, full ? entry : null),
+            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario == FullBehaviorTab),
+            nameof(SpawnerEntryWizardGump) => new SpawnerEntryWizardGump(spawner, entry),
+            nameof(TriggerConfigGump)      => new TriggerConfigGump(spawner, scenario == FullPage2 ? 1 : 0),
+            nameof(ScriptsConfigGump)      => new ScriptsConfigGump(spawner),
+            nameof(ConditionBuilderGump)   => new ConditionBuilderGump(spawner, entry, ConditionBuilderTarget.Spawner),
+            nameof(PropertyBuilderGump)    => new PropertyBuilderGump(spawner, entry),
+            nameof(SpawnerExportGump)      => full
+                ? new SpawnerExportGump(spawner, true, Path.Combine("Export", "Spawners", "a-rather-long-spawner-export-name.yaml"))
+                : new SpawnerExportGump(spawner),
+            nameof(SpawnerImportGump)      => new SpawnerImportGump(spawner),
+            _                              => null
+        };
+    }
+}
