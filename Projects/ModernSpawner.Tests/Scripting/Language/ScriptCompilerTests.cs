@@ -1,4 +1,5 @@
 using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Xunit;
 using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
@@ -7,6 +8,7 @@ namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 /// <summary>
 /// <see cref="ScriptCompiler" />: per-kind parsing, the shared compile cache, and the empty script.
 /// </summary>
+[Collection(ScriptCompilerCollection.Name)]
 public class ScriptCompilerTests
 {
     [Fact]

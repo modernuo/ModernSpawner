@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Text;
 using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Xunit;
 using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
@@ -10,6 +11,7 @@ namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 /// The statement layer of the script language (spec §5.1): blocks, locals and their scopes, <c>if</c> chains,
 /// assignment, calls, <c>return</c>, and line:column compile errors.
 /// </summary>
+[Collection(ScriptCompilerCollection.Name)]
 public class StatementParserTests
 {
     private static LanguageScript Compile(string source) => ScriptCompiler.Compile(source, ScriptKind.EntrySpawn);
