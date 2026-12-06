@@ -1,0 +1,76 @@
+# ModernSpawner gump screenshots: one shot per GumpPreviewScenarios.Cases() entry (keep in step with it).
+# Preflight is idempotent: resurrect, move to the quiet staff area, close any preview left open.
+wait 6
+say [self res
+wait 1
+say [go 5445 1153
+wait 3
+say [GumpPreview clear
+wait 1
+mouse 2000 2000
+wait 2
+say [GumpPreview ModernSpawnerGump minimal
+wait 2
+shot ModernSpawnerGump.minimal
+say [GumpPreview ModernSpawnerGump full
+wait 2
+shot ModernSpawnerGump.full
+say [GumpPreview SpawnerSettingsGump minimal
+wait 2
+shot SpawnerSettingsGump.minimal
+say [GumpPreview SpawnerSettingsGump full
+wait 2
+shot SpawnerSettingsGump.full
+say [GumpPreview SpawnerEntryWizardGump minimal
+wait 2
+shot SpawnerEntryWizardGump.minimal
+say [GumpPreview SpawnerEntryWizardGump full
+wait 2
+shot SpawnerEntryWizardGump.full
+say [GumpPreview TriggerConfigGump minimal
+wait 2
+shot TriggerConfigGump.minimal
+say [GumpPreview TriggerConfigGump full
+wait 2
+shot TriggerConfigGump.full
+say [GumpPreview ScriptsConfigGump minimal
+wait 2
+shot ScriptsConfigGump.minimal
+say [GumpPreview ScriptsConfigGump full
+wait 2
+shot ScriptsConfigGump.full
+say [GumpPreview ConditionBuilderGump minimal
+wait 2
+shot ConditionBuilderGump.minimal
+say [GumpPreview ConditionBuilderGump full
+wait 2
+shot ConditionBuilderGump.full
+say [GumpPreview PropertyBuilderGump minimal
+wait 2
+shot PropertyBuilderGump.minimal
+say [GumpPreview PropertyBuilderGump full
+wait 2
+shot PropertyBuilderGump.full
+say [GumpPreview SpawnerExportGump minimal
+wait 2
+shot SpawnerExportGump.minimal
+say [GumpPreview SpawnerExportGump full
+wait 2
+shot SpawnerExportGump.full
+say [GumpPreview SpawnerImportGump minimal
+wait 2
+shot SpawnerImportGump.minimal
+say [GumpPreview SpawnerImportGump full
+wait 2
+shot SpawnerImportGump.full
+say [GumpPreview SpawnerSettingsGump full-behavior-tab
+wait 2
+shot SpawnerSettingsGump.full-behavior-tab
+say [GumpPreview TriggerConfigGump full-page-2
+wait 2
+shot TriggerConfigGump.full-page-2
+say [GumpPreview clear
+wait 1
+journal 60
+mouse off
+quit

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Development aid, never shipped: the [GumpPreview command opens any ModernSpawner gump in a named
+    scenario so a scripted client can screenshot it, and the layout tests build the same scenarios.
+    Load it on a test shard only (Data/assemblies.json).
+  -->
+  <PropertyGroup>
+    <RootNamespace>Server.Engines.ModernSpawner.Preview</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ModernSpawner/ModernSpawner.csproj" />
+    <!-- Direct, so ModernUO builds as Release under Analyze (a transitive reference would build it as Analyze). -->
+    <ProjectReference Include="$(ModernUORoot)Projects/Server/Server.csproj">
+      <SetConfiguration Condition="'$(Configuration)'=='Analyze'">Configuration=Release</SetConfiguration>
+    </ProjectReference>
+    <ProjectReference Include="$(ModernUORoot)Projects/UOContent/UOContent.csproj">
+      <SetConfiguration Condition="'$(Configuration)'=='Analyze'">Configuration=Release</SetConfiguration>
+    </ProjectReference>
+  </ItemGroup>
+</Project>

@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../ModernSpawner/ModernSpawner.csproj" />
+    <ProjectReference Include="../ModernSpawner.Preview/ModernSpawner.Preview.csproj" />
     <!-- Reuses ModernUO's own test map definitions rather than copying them. -->
     <ProjectReference Include="$(ModernUORoot)Projects/Server.Tests/Server.Tests.csproj">
       <SetConfiguration Condition="'$(Configuration)'=='Analyze'">Configuration=Release</SetConfiguration>
