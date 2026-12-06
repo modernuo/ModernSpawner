@@ -272,4 +272,53 @@ public class ExpressionLexerTests
     [Fact]
     public void Minus_Still_Lexes_WhenNotComment() =>
         AssertTypes(Lex("a - b"), TokenType.Identifier, TokenType.Minus, TokenType.Identifier, TokenType.EndOfInput);
+
+    [Fact]
+    public void Skips_LongComments()
+    {
+        var tokens = Lex("a --[[ x\ny ]] b --[==[ ]] ]==] c");
+        AssertTypes(tokens, TokenType.Identifier, TokenType.Identifier, TokenType.Identifier, TokenType.EndOfInput);
+        Assert.Equal("c", tokens[2].Lexeme);
+    }
+
+    [Fact]
+    public void OpenBracketAfterDashes_WithoutSecondBracket_IsALineComment() =>
+        AssertTypes(Lex("a --[ x\nb"), TokenType.Identifier, TokenType.Identifier, TokenType.EndOfInput);
+
+    [Fact]
+    public void UnterminatedLongComment_IsAnError()
+    {
+        var lexer = new ExpressionLexer("a --[[ never closed");
+        lexer.Tokenize();
+        Assert.NotEmpty(lexer.Errors);
+    }
+
+    [Theory]
+    [InlineData("'a\\\\nb'", "a\\nb")]
+    [InlineData("'a\\nb'", "a\nb")]
+    [InlineData("'\\65\\066x'", "ABx")]
+    [InlineData("'q\\\"q'", "q\"q")]
+    public void StringEscapes_ResolveInOnePass(string source, string expected)
+    {
+        var tokens = Lex(source);
+        Assert.Equal(TokenType.String, tokens[0].Type);
+        Assert.Equal(expected, tokens[0].Value);
+    }
+
+    [Theory]
+    [InlineData("'\\q'")]
+    [InlineData("'\\256'")]
+    public void InvalidStringEscape_IsAnError(string source)
+    {
+        var lexer = new ExpressionLexer(source);
+        lexer.Tokenize();
+        Assert.NotEmpty(lexer.Errors);
+    }
+
+    [Fact]
+    public void Hex_AcceptsValuesAboveInt32()
+    {
+        var tokens = Lex("0xFFFFFFFF");
+        Assert.Equal(4294967295.0, tokens[0].Value);
+    }
 }
