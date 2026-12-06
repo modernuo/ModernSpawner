@@ -72,6 +72,13 @@ public partial class ModernSpawner
 
         if (string.IsNullOrWhiteSpace(name))
         {
+            if (oldName == null && _behaviorSettings == null)
+            {
+                // Nothing to clear: no field write and no audit line.
+                error = null;
+                return true;
+            }
+
             DetachBehavior(BehaviorCallback.Detached);
             BehaviorName = null;
             BehaviorSettings = null;
@@ -318,10 +325,16 @@ public partial class ModernSpawner
     private void ReportBehaviorError(SpawnerBehavior behavior, BehaviorCallback callback, Exception e)
     {
         var now = Core.TickCount;
-        var loggedAt = _behaviorErrorLoggedAt ??= new long[(int)BehaviorCallback.Count];
-        var index = (int)callback;
+        var loggedAt = _behaviorErrorLoggedAt;
+        if (loggedAt == null)
+        {
+            // Long.MinValue marks a callback that has not logged yet; a tick count of 0 is a real time.
+            loggedAt = _behaviorErrorLoggedAt = new long[(int)BehaviorCallback.Count];
+            Array.Fill(loggedAt, long.MinValue);
+        }
 
-        if (loggedAt[index] != 0 && now - loggedAt[index] < BehaviorErrorLogIntervalMs)
+        var index = (int)callback;
+        if (loggedAt[index] != long.MinValue && now - loggedAt[index] < BehaviorErrorLogIntervalMs)
         {
             return;
         }

@@ -575,8 +575,8 @@ public partial class ModernSpawner
             return;
         }
 
-        // Review focus 4: attached here rather than at deserialization, so a behaviour's settings can name
-        // spawners that were read after this one.
+        // Attached once every item has loaded rather than at deserialization, so spawners a behaviour's
+        // settings name resolve even when they were read after this one.
         AttachStoredBehavior();
 
         if (!_triggerActivated)

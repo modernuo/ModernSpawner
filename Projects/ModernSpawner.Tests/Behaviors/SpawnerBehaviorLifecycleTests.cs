@@ -167,7 +167,9 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
         var entry = spawner.ModernEntries[0];
 
         Assert.True(spawner.TrySetScript(SpawnerScriptHook.Activate, "record(\"script\")", _gm, out var errors), Describe(errors));
+        Assert.True(spawner.TrySetScript(SpawnerScriptHook.Deactivate, "record(\"stop script\")", _gm, out errors), Describe(errors));
         spawner.Stop();
+        Assert.Equal(["stop script", "OnStopped"], behavior.Log[^2..]);
         spawner.Start();
         Assert.Equal(["script", "OnStarted"], behavior.Log[^2..]);
 
@@ -212,6 +214,27 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
 
         // A plain timer cycle is not a trigger cycle.
         spawner.OnTick();
+        Assert.Equal(["OnAttached", "OnTriggered:Walker"], behavior.Log);
+    }
+
+    [Fact]
+    public void OnTriggered_QueuedSlotSpentByTick_RunsOnce()
+    {
+        var spawner = Place(3);
+        spawner.AddTriggerDefinition("proximity:8:true:false:0:0");
+        spawner.TriggerActivated = true;
+        var behavior = Attach(spawner);
+        Assert.True(spawner.TrySetScript(SpawnerScriptHook.BeforeSpawn, "cancel()", _gm, out var errors), Describe(errors));
+
+        var player = new PlayerMobile { Name = "Walker", Player = true };
+        _mobiles.Add(player);
+        player.MoveToWorld(new Point3D(Home.X + 3, Home.Y, 0), Map.Felucca);
+
+        Assert.True(spawner.EnqueuePendingForTest(spawner.TriggerDefinitions[0].Id, player.Serial));
+        spawner.OnTick();
+
+        Assert.Equal(0, spawner.PendingCycleCount);
+        Assert.Empty(spawner.Spawned);
         Assert.Equal(["OnAttached", "OnTriggered:Walker"], behavior.Log);
     }
 
@@ -282,7 +305,7 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void CallbackThrows_IsLoggedAndSpawnerKeepsWorking()
+    public void CallbackThrows_SpawnerKeepsWorking()
     {
         var spawner = Place(2);
         var behavior = Attach(spawner, "throwOn OnSpawned");
@@ -313,12 +336,47 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
         Assert.Null(spawner.BehaviorName);
         Assert.Equal([rabbit], events);
         Assert.Equal(["OnAttached", "OnSpawned:Rabbit", "OnSpawnedDeath:Rabbit", "OnDetached"], behavior.Log);
+        Assert.True(behavior.DetachSucceeded, behavior.DetachError);
 
         spawner.Spawn();
         spawner.Stop();
         spawner.Start();
         Assert.Equal("OnDetached", behavior.Log[^1]);
         rabbit.Corpse?.Delete();
+    }
+
+    [Fact]
+    public void DeleteDuringOwnCallback_OnDeletedOnce_SubscribersStillNotified()
+    {
+        var spawner = Place();
+        var behavior = Attach(spawner, "deleteOn OnSpawnedDeath");
+        var events = new List<ISpawnable>();
+        spawner.SpawnedDeath += (_, _, spawned, _) => events.Add(spawned);
+
+        spawner.Spawn();
+        var rabbit = (BaseCreature)Assert.Single(spawner.Spawned).Key;
+        rabbit.Kill();
+
+        Assert.True(spawner.Deleted);
+        Assert.Null(spawner.Behavior);
+        Assert.Equal([rabbit], events);
+        Assert.Single(behavior.Log, line => line == "OnDeleted");
+        Assert.Equal("OnDeleted", behavior.Log[^1]);
+        Assert.DoesNotContain("OnDetached", behavior.Log);
+        rabbit.Corpse?.Delete();
+    }
+
+    [Fact]
+    public void TrySetBehavior_BlankWithNoBehavior_NoAuditNoChange()
+    {
+        var spawner = Place();
+
+        Assert.True(spawner.TrySetBehavior("", "waves 2", _gm, out var error));
+
+        Assert.Null(error);
+        Assert.Null(spawner.BehaviorName);
+        Assert.Null(spawner.BehaviorSettings);
+        Assert.Empty(_audit);
     }
 
     [Fact]
@@ -398,10 +456,17 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
 
         private string _throwOn;
         private string _detachOn;
+        private string _deleteOn;
 
         public List<string> Log { get; } = [];
 
         public int Waves { get; private set; }
+
+        // The outcome of a detachOn self-detach, checked by the test once the callback has returned: an assert
+        // inside a callback would be swallowed by the spawner's guard.
+        public bool DetachSucceeded { get; private set; }
+
+        public string DetachError { get; private set; }
 
         public override bool TryConfigure(BehaviorSettings settings, out string error)
         {
@@ -414,6 +479,7 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
 
             settings.TryGetString("throwOn", out _throwOn);
             settings.TryGetString("detachOn", out _detachOn);
+            settings.TryGetString("deleteOn", out _deleteOn);
             error = null;
             return true;
         }
@@ -471,7 +537,13 @@ public sealed class SpawnerBehaviorLifecycleTests : IDisposable
 
             if (name == _detachOn)
             {
-                Assert.True(Spawner.TrySetBehavior("", null, Editor, out var error), error);
+                DetachSucceeded = Spawner.TrySetBehavior("", null, Editor, out var error);
+                DetachError = error;
+            }
+
+            if (name == _deleteOn)
+            {
+                Spawner.Delete();
             }
         }
     }

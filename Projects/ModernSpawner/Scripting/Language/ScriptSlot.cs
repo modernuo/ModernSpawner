@@ -2,9 +2,9 @@ namespace Server.Engines.ModernSpawner.Scripting.Language;
 
 /// <summary>
 /// The compiled form of one stored script source, kept beside the string field it comes from. The program itself
-/// is the shared one from <see cref="ScriptCompiler" />; the slot only remembers which source it was compiled for,
-/// and behaviour name, so a run compares two references instead of hashing the source. A source that does not compile is logged once,
-/// when the slot first compiles it, and is never run.
+/// is the shared one from <see cref="ScriptCompiler" />; the slot only remembers which source and behaviour name it
+/// was compiled for, so a run compares two references instead of hashing the source. A source that does not compile
+/// is logged once, when the slot first compiles it, and is never run.
 /// </summary>
 internal struct ScriptSlot
 {
