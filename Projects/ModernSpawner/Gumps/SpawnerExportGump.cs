@@ -17,10 +17,11 @@ public class SpawnerExportGump : DynamicGump
     private readonly ModernSpawner _spawner;
     private bool _useYaml;
     private string _lastExportPath;
+    private string _fileName;
 
     // Layout constants
     private const int Width = 450;
-    private const int Height = 400;
+    private const int Height = 470;
 
     // Text entry IDs
     private const int TextId_FileName = 0;
@@ -29,18 +30,23 @@ public class SpawnerExportGump : DynamicGump
     private const int ButtonId_Cancel = 0;
     private const int ButtonId_Export = 1;
     private const int ButtonId_Back = 2;
-    private const int ButtonId_ToggleFormat = 3;
+    private const int ButtonId_SelectJson = 3;
     private const int ButtonId_ListFiles = 4;
     private const int ButtonId_Import = 5;
     private const int ButtonId_OpenFolder = 6;
+    private const int ButtonId_SelectYaml = 7;
 
     public override bool Singleton => true;
 
-    public SpawnerExportGump(ModernSpawner spawner, bool useYaml = false, string lastExportPath = null) : base(50, 50)
+    /// <param name="fileName">The file name to show; null shows a name generated from the spawner.</param>
+    public SpawnerExportGump(
+        ModernSpawner spawner, bool useYaml = false, string lastExportPath = null, string fileName = null
+    ) : base(50, 50)
     {
         _spawner = spawner;
         _useYaml = useYaml;
         _lastExportPath = lastExportPath;
+        _fileName = fileName;
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
@@ -70,15 +76,14 @@ public class SpawnerExportGump : DynamicGump
         builder.AddLabel(20, y, 0x384, "File Name:");
         builder.AddImageTiled(100, y - 2, 250, 22, 0xA40);
         builder.AddImageTiled(101, y - 1, 248, 20, 0xBBC);
-        var defaultName = GenerateDefaultFileName();
-        builder.AddTextEntry(104, y - 1, 243, 20, 0, TextId_FileName, defaultName);
+        builder.AddTextEntry(104, y - 1, 243, 20, 0, TextId_FileName, _fileName ?? GenerateDefaultFileName());
         y += 28;
 
         // Format toggle
         builder.AddLabel(20, y, 0x384, "Format:");
-        builder.AddButton(80, y - 3, _useYaml ? 0xD2 : 0xD3, _useYaml ? 0xD3 : 0xD2, ButtonId_ToggleFormat);
+        builder.AddButton(80, y - 3, _useYaml ? 0xD2 : 0xD3, _useYaml ? 0xD3 : 0xD2, ButtonId_SelectJson);
         builder.AddLabel(105, y, 0x384, "JSON");
-        builder.AddButton(160, y - 3, _useYaml ? 0xD3 : 0xD2, _useYaml ? 0xD2 : 0xD3, ButtonId_ToggleFormat);
+        builder.AddButton(160, y - 3, _useYaml ? 0xD3 : 0xD2, _useYaml ? 0xD2 : 0xD3, ButtonId_SelectYaml);
         builder.AddLabel(185, y, 0x384, "YAML");
         y += 28;
 
@@ -94,16 +99,13 @@ public class SpawnerExportGump : DynamicGump
         builder.AddLabel(55, y + 3, 0x55, "Export to File");
         y += 35;
 
-        // Last export result
+        // Last export result: a fixed slot, so the sections below do not move after an export
         if (!string.IsNullOrEmpty(_lastExportPath))
         {
             builder.AddHtml(20, y, Width - 40, 40, $"Last export: {_lastExportPath}", "#00FF00");
-            y += 45;
         }
-        else
-        {
-            y += 15;
-        }
+
+        y += 45;
 
         // --- Import Section ---
         builder.AddHtml(20, y, 200, 20, "Import Configuration", "#00BFFF");
@@ -173,8 +175,12 @@ public class SpawnerExportGump : DynamicGump
                 from.SendGump(new SpawnerSettingsGump(_spawner));
                 return;
 
-            case ButtonId_ToggleFormat:
-                _useYaml = !_useYaml;
+            case ButtonId_SelectJson:
+                _useYaml = false;
+                break;
+
+            case ButtonId_SelectYaml:
+                _useYaml = true;
                 break;
 
             case ButtonId_Export:
@@ -214,7 +220,11 @@ public class SpawnerExportGump : DynamicGump
                 break;
         }
 
-        from.SendGump(new SpawnerExportGump(_spawner, _useYaml, _lastExportPath));
+        // Keep what was typed: re-sending with the generated name would discard it.
+        var typedName = info.GetTextEntry(TextId_FileName)?.Trim();
+        from.SendGump(
+            new SpawnerExportGump(_spawner, _useYaml, _lastExportPath, string.IsNullOrEmpty(typedName) ? null : typedName)
+        );
     }
 
     private static void ListExportedFiles(Mobile from)

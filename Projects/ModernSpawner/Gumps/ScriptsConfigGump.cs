@@ -63,48 +63,44 @@ public class ScriptsConfigGump : DynamicGump
         y += 35;
 
         // --- OnActivate Script ---
-        builder.AddHtml(20, y, 300, 20, "OnActivate Script", "#00BFFF");
+        builder.AddHtml(20, y, 150, 20, "OnActivate Script", "#00BFFF");
         builder.AddButton(Width - 50, y, 0x15E1, 0x15E5, ButtonId_HelpActivate);
         builder.AddLabel(Width - 35, y + 3, 0x384, "?");
+        builder.AddHtml(170, y + 2, Width - 230, 18, "When the spawner becomes active", "#808080");
         y += 22;
-        builder.AddHtml(20, y, Width - 40, 15, "Executes when spawner becomes active", "#808080");
-        y += 18;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
         builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnActivate, _spawner.OnActivateScript?.Source ?? "");
         y += 50;
 
         // --- OnDeactivate Script ---
-        builder.AddHtml(20, y, 300, 20, "OnDeactivate Script", "#00BFFF");
+        builder.AddHtml(20, y, 150, 20, "OnDeactivate Script", "#00BFFF");
         builder.AddButton(Width - 50, y, 0x15E1, 0x15E5, ButtonId_HelpDeactivate);
         builder.AddLabel(Width - 35, y + 3, 0x384, "?");
+        builder.AddHtml(170, y + 2, Width - 230, 18, "When the spawner becomes inactive", "#808080");
         y += 22;
-        builder.AddHtml(20, y, Width - 40, 15, "Executes when spawner becomes inactive", "#808080");
-        y += 18;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
         builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnDeactivate, _spawner.OnDeactivateScript?.Source ?? "");
         y += 50;
 
         // --- OnBeforeSpawn Script ---
-        builder.AddHtml(20, y, 300, 20, "OnBeforeSpawn Script", "#00BFFF");
+        builder.AddHtml(20, y, 150, 20, "OnBeforeSpawn Script", "#00BFFF");
         builder.AddButton(Width - 50, y, 0x15E1, 0x15E5, ButtonId_HelpBeforeSpawn);
         builder.AddLabel(Width - 35, y + 3, 0x384, "?");
+        builder.AddHtml(170, y + 2, Width - 230, 18, "Before each spawn attempt; can cancel it", "#808080");
         y += 22;
-        builder.AddHtml(20, y, Width - 40, 15, "Executes before each spawn attempt (can cancel)", "#808080");
-        y += 18;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
         builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnBeforeSpawn, _spawner.OnBeforeSpawnScript?.Source ?? "");
         y += 50;
 
         // --- OnAfterSpawn Script ---
-        builder.AddHtml(20, y, 300, 20, "OnAfterSpawn Script", "#00BFFF");
+        builder.AddHtml(20, y, 150, 20, "OnAfterSpawn Script", "#00BFFF");
         builder.AddButton(Width - 50, y, 0x15E1, 0x15E5, ButtonId_HelpAfterSpawn);
         builder.AddLabel(Width - 35, y + 3, 0x384, "?");
+        builder.AddHtml(170, y + 2, Width - 230, 18, "After each successful spawn", "#808080");
         y += 22;
-        builder.AddHtml(20, y, Width - 40, 15, "Executes after a successful spawn", "#808080");
-        y += 18;
         builder.AddImageTiled(20, y, Width - 40, 40, 0xA40);
         builder.AddImageTiled(21, y + 1, Width - 42, 38, 0xBBC);
         builder.AddTextEntry(24, y + 1, Width - 48, 36, 0, TextId_OnAfterSpawn, _spawner.OnAfterSpawnScript?.Source ?? "");
