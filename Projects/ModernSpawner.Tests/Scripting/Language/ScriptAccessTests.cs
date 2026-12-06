@@ -575,6 +575,51 @@ public sealed class ScriptAccessTests : IDisposable
         }
     }
     [Fact]
+    public void TypedWrite_FractionIntoIntegerLeaf_FailsAtThePath()
+    {
+        var item = new Key { Hue = 7 };
+        try
+        {
+            var error = Assert.Throws<ScriptRuntimeError>(
+                () => Execute(CompileValid("local a = 1\n  target.Hue = 3.5"), null, null, item)
+            );
+
+            Assert.Equal(2, error.Line);
+            Assert.Equal(3, error.Column);
+            Assert.Contains("Hue", error.Reason);
+            Assert.Equal(7, item.Hue);
+        }
+        finally
+        {
+            item.Delete();
+        }
+    }
+
+    [Fact]
+    public void TypedWrite_OutOfRangeIntoShortLeaf_FailsAtThePath()
+    {
+        var item = new ShortTestItem { Small = 4 };
+        try
+        {
+            var error = Assert.Throws<ScriptRuntimeError>(
+                () => Execute(CompileValid("local a = 1\n  target.Small = 100000000000000000000"), null, null, item)
+            );
+
+            Assert.Equal(2, error.Line);
+            Assert.Equal(3, error.Column);
+            Assert.Contains("Small", error.Reason);
+            Assert.Equal(4, item.Small);
+
+            Execute(CompileValid("target.Small = -32768"), null, null, item);
+            Assert.Equal(short.MinValue, item.Small);
+        }
+        finally
+        {
+            item.Delete();
+        }
+    }
+
+    [Fact]
     public void ChainCache_IsCapped_ForPathsBuiltAtRunTime()
     {
         // Non-literal setOn paths are built per run, so each distinct one would otherwise add a cached chain.
@@ -648,4 +693,11 @@ public class GenericTestItem<T> : Item
 /// <summary>An item whose constructor carries no [Constructible].</summary>
 public class UnmarkedTestItem : Item
 {
+}
+
+/// <summary>An item with a short leaf, for range-checked typed writes (final review M6).</summary>
+public class ShortTestItem : Item
+{
+    [CommandProperty(AccessLevel.GameMaster)]
+    public short Small { get; set; }
 }
