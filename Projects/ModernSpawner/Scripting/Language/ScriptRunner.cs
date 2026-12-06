@@ -184,6 +184,8 @@ public static class ScriptRunner
                 e.Reason
             );
         }
+
+        ScriptFailureBroadcast.Report(spawner, script.Kind, e.Line, e.Column, e.Reason);
     }
 
     private static void ReportEngineBug(CompiledScript script, ModernSpawner spawner, Exception e)
@@ -197,6 +199,8 @@ public static class ScriptRunner
                 script.Kind
             );
         }
+
+        ScriptFailureBroadcast.Report(spawner, script.Kind, EngineBugLine, 0, "script engine bug");
     }
 
     private static void ReportNestingLimit(CompiledScript script, ModernSpawner spawner)
@@ -210,6 +214,14 @@ public static class ScriptRunner
                 MaxDepth
             );
         }
+
+        ScriptFailureBroadcast.Report(
+            spawner,
+            script.Kind,
+            NestingLimitLine,
+            0,
+            $"script nesting limit ({MaxDepth}) reached"
+        );
     }
 
     /// <summary>
@@ -228,6 +240,13 @@ public static class ScriptRunner
             first.Line,
             first.Column,
             first.Message
+        );
+        ScriptFailureBroadcast.Report(
+            spawner,
+            script.Kind,
+            first.Line,
+            first.Column,
+            $"does not compile and will not run ({errors.Count} error(s)): {first.Message}"
         );
     }
 
