@@ -149,7 +149,7 @@ public class ExpressionParserTests
         Assert.IsType<FunctionCallExpression>(node);
         var func = (FunctionCallExpression)node;
         Assert.Equal("random", func.FunctionName);
-        Assert.Equal(2, func.Arguments.Count);
+        Assert.Equal(2, func.Arguments.Length);
     }
 
     [Fact]

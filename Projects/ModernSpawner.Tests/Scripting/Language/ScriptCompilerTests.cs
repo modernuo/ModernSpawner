@@ -125,7 +125,7 @@ public class ScriptCompilerTests
     [Fact]
     public void Property_Names_AfterRoot_StayCaseInsensitive()
     {
-        Assert.True(ScriptCompiler.Compile("target.hits > 0", ScriptKind.TriggerWhen).IsValid);
+        Assert.True(ScriptCompiler.Compile("trigMob.karma < 0", ScriptKind.TriggerWhen).IsValid);
     }
 
     [Fact]

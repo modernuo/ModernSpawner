@@ -259,6 +259,19 @@ public class ExpressionEngine
             return CompiledExpression.Failed(expression, [.. errors]);
         }
 
+        // Bind as a when: condition, the only use left for this engine: pure functions and its own roots.
+        var bindErrors = new List<ScriptError>();
+        Binder.Bind(root, ScriptKind.TriggerWhen, bindErrors);
+        if (bindErrors.Count > 0)
+        {
+            foreach (var error in bindErrors)
+            {
+                errors.Add(error.ToString());
+            }
+
+            return CompiledExpression.Failed(expression, [.. errors]);
+        }
+
         return new CompiledExpression(expression, root);
     }
 }

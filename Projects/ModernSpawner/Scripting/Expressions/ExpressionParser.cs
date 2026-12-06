@@ -219,21 +219,18 @@ public class ExpressionParser
         {
             if (Match(TokenType.LeftParen))
             {
-                // Function call
-                if (expr is not PropertyAccessExpression propExpr)
+                // Function call: only a bare name can be called; the binder resolves it to a function.
+                if (expr is not PropertyAccessExpression { PropertyPath.Count: 0 } propExpr)
                 {
-                    throw Error("Can only call functions");
-                }
-
-                var funcName = propExpr.ObjectName;
-                if (propExpr.PropertyPath.Count > 0)
-                {
-                    funcName = string.Join(".", propExpr.PropertyPath);
+                    throw Error(Previous(), "only a function name can be called");
                 }
 
                 var args = ParseArguments();
                 Consume(TokenType.RightParen, "Expected ')' after function arguments");
-                expr = new FunctionCallExpression(funcName, args) { Line = propExpr.Line, Column = propExpr.Column };
+                expr = new FunctionCallExpression(propExpr.ObjectName, args.ToArray())
+                {
+                    Line = propExpr.Line, Column = propExpr.Column
+                };
             }
             else if (Match(TokenType.Dot))
             {

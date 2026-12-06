@@ -45,17 +45,30 @@ public static class ScriptCompiler
         // The parser stops at its first error and records it, so a null result always comes with an error.
         var parser = new StatementParser(tokens);
 
+        // A parsed script is then bound to its hook, which can report several errors at once.
+        var errors = parser.ScriptErrors;
+
         if (CompiledScript.IsConditionKind(kind))
         {
             var condition = parser.ParseCondition();
-            return parser.ScriptErrors.Count > 0
-                ? CompiledScript.Failed(source, kind, behaviorName, [.. parser.ScriptErrors])
+            if (errors.Count == 0)
+            {
+                Binder.Bind(condition, kind, errors);
+            }
+
+            return errors.Count > 0
+                ? CompiledScript.Failed(source, kind, behaviorName, [.. errors])
                 : CompiledScript.FromCondition(source, kind, behaviorName, condition);
         }
 
         var body = parser.ParseScript();
-        return parser.ScriptErrors.Count > 0
-            ? CompiledScript.Failed(source, kind, behaviorName, [.. parser.ScriptErrors])
+        if (errors.Count == 0)
+        {
+            Binder.Bind(body, kind, errors);
+        }
+
+        return errors.Count > 0
+            ? CompiledScript.Failed(source, kind, behaviorName, [.. errors])
             : CompiledScript.FromBody(source, kind, behaviorName, body, parser.LocalCount);
     }
 }

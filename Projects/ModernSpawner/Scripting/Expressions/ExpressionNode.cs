@@ -616,68 +616,42 @@ public class UnaryExpression : ExpressionNode
 }
 
 /// <summary>
-/// A function call expression (e.g., random(50, 100), isNight()).
+/// A function call (e.g., random(50, 100), isNight()). The binder resolves it to a <see cref="ScriptFunction" />
+/// at compile time; run time invokes that function and never looks a name up.
 /// </summary>
-public class FunctionCallExpression : ExpressionNode
+public sealed class FunctionCallExpression : ExpressionNode
 {
-    public string FunctionName { get; }
-    public List<ExpressionNode> Arguments { get; }
-    private readonly bool _isNumeric;
-    private readonly bool _isBoolean;
-    private readonly bool _isString;
+    private ScriptValueKind _resultKind;
 
-    public FunctionCallExpression(string functionName, List<ExpressionNode> arguments)
+    public FunctionCallExpression(string functionName, ExpressionNode[] arguments)
     {
         FunctionName = functionName;
         Arguments = arguments;
-        _isNumeric = BuiltInFunctions.IsNumericFunction(functionName);
-        _isBoolean = BuiltInFunctions.IsBooleanFunction(functionName);
-        _isString = BuiltInFunctions.IsStringFunction(functionName);
     }
 
-    public override bool IsString => _isString;
-    public override bool IsNumeric => _isNumeric;
-    public override bool IsBoolean => _isBoolean;
+    /// <summary>The name as written, which the binder resolves; run time does not read it.</summary>
+    public string FunctionName { get; }
 
-    public override double EvaluateNumber(ScriptFrame frame)
-    {
-        return _isNumeric
-            ? BuiltInFunctions.InvokeNumeric(FunctionName, Arguments, frame)
-            : base.EvaluateNumber(frame);
-    }
+    public ExpressionNode[] Arguments { get; }
 
-    public override bool EvaluateBoolean(ScriptFrame frame)
-    {
-        return _isBoolean
-            ? BuiltInFunctions.InvokeBoolean(FunctionName, Arguments, frame)
-            : base.EvaluateBoolean(frame);
-    }
+    /// <summary>The function the call is bound to, or null before binding.</summary>
+    public ScriptFunction Function { get; private set; }
 
-    public override string EvaluateString(ScriptFrame frame)
+    public override bool IsNumeric => _resultKind == ScriptValueKind.Number;
+    public override bool IsBoolean => _resultKind == ScriptValueKind.Boolean;
+    public override bool IsString => _resultKind == ScriptValueKind.String;
+
+    /// <summary>Binds the call to <paramref name="function" />; the binder calls this once, at compile time.</summary>
+    internal void Bind(ScriptFunction function)
     {
-        return _isString
-            ? BuiltInFunctions.InvokeString(FunctionName, Arguments, frame)
-            : base.EvaluateString(frame);
+        Function = function;
+        _resultKind = function.ResultKind;
     }
 
     public override ScriptValue Evaluate(ScriptFrame frame)
     {
-        if (_isNumeric)
-        {
-            return ScriptValue.From(BuiltInFunctions.InvokeNumeric(FunctionName, Arguments, frame));
-        }
-
-        if (_isBoolean)
-        {
-            return ScriptValue.From(BuiltInFunctions.InvokeBoolean(FunctionName, Arguments, frame));
-        }
-
-        if (_isString)
-        {
-            return ScriptValue.From(BuiltInFunctions.InvokeString(FunctionName, Arguments, frame));
-        }
-
-        return BuiltInFunctions.Invoke(FunctionName, Arguments, frame);
+        var function = Function ?? throw Error($"function '{FunctionName}' is not bound");
+        return function.Invoke(frame, Arguments);
     }
 }
 
