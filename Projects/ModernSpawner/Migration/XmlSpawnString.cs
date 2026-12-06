@@ -108,6 +108,12 @@ public static class XmlSpawnParser
 
             if (name.Length == 0)
             {
+                // XmlSpawner2 writes a '/' after the last modifier, so one empty trailing segment is not an error.
+                if (i == segments.Length)
+                {
+                    break;
+                }
+
                 error = "empty modifier name";
                 return false;
             }

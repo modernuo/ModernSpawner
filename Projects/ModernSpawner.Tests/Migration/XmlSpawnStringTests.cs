@@ -92,6 +92,27 @@ public class XmlSpawnStringTests
     }
 
     [Fact]
+    public void Trailing_slash_is_ignored()
+    {
+        // XmlSpawner2 writes a trailing '/' after the last modifier.
+        Assert.True(XmlSpawnParser.TryParse("Orc/Hue/33/", out var p, out var error), error);
+        Assert.True(XmlSpawnParser.TryParseModifiers(p.Segments, 0, out var mods, out error), error);
+        var m = Assert.Single(mods);
+        Assert.Equal("Hue", m.Name);
+        Assert.Equal("33", m.Value);
+
+        Assert.True(XmlSpawnParser.TryParseItem("<Katana/Hue/5/>", out var item, out error), error);
+        Assert.Single(item.Modifiers);
+    }
+
+    [Fact]
+    public void Empty_modifier_name_before_the_end_is_an_error()
+    {
+        Assert.False(XmlSpawnParser.TryParse("Orc//Hue/33", out _, out var error));
+        Assert.Equal("empty modifier name", error);
+    }
+
+    [Fact]
     public void Dangling_property_is_an_error()
     {
         Assert.False(XmlSpawnParser.TryParse("Orc/Hue", out _, out var error));
