@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using Server.Logging;
 
 namespace Server.Engines.ModernSpawner.Loot;
 
@@ -11,6 +12,8 @@ namespace Server.Engines.ModernSpawner.Loot;
 /// </summary>
 public static class LootTemplateRegistry
 {
+    private static readonly ILogger Logger = LogFactory.GetLogger(typeof(LootTemplateRegistry));
+
     private static readonly Dictionary<string, LootTemplate> _templates =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -107,7 +110,7 @@ public static class LootTemplateRegistry
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error loading loot templates from {path}: {ex.Message}");
+            Logger.Error(ex, "Failed to load loot templates from {Path}", path);
             return 0;
         }
     }
@@ -152,7 +155,7 @@ public static class LootTemplateRegistry
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error saving loot templates to {path}: {ex.Message}");
+            Logger.Error(ex, "Failed to save loot templates to {Path}", path);
         }
     }
 
