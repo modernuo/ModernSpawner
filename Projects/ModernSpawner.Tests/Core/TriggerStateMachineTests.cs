@@ -1721,6 +1721,95 @@ public class TriggerStateMachineTests
         }
     }
 
+    [Fact]
+    public void Script_ReentrantEvent_IsQueuedAndBoundedByTheRecursionLimit()
+    {
+        var spawner = Place(50, Proximity);
+        var player = PlacePlayer();
+        spawner.ModernEntries[0].PositioningRule = ReentrantProbeRule.Name;
+        ReentrantProbeRule.Watch(spawner, player);
+        try
+        {
+            Move(spawner, player);
+
+            // Each cycle raises another event from inside itself. Those are queued, never nested, and
+            // the drain stops at the product spec's recursion limit of 10 per spawner per round.
+            Assert.Equal(10, spawner.Spawned.Count);
+
+            // The event raised by the tenth cycle is still waiting rather than lost.
+            Assert.Equal(1, spawner.PendingCycleCount);
+
+            // The nested event never ran inside the cycle that raised it: every probe call saw a
+            // spawn count one lower than the cycle it belonged to.
+            Assert.True(ReentrantProbeRule.NeverNested);
+
+            // The retained slot is retried, not stranded: the capped drain armed the timer, and the
+            // next tick runs the waiting cycle. The probe stops raising events first, so that cycle
+            // queues nothing behind it.
+            Assert.True(spawner.Running);
+            Assert.True(spawner.End <= Core.Now);
+            ReentrantProbeRule.Reset();
+
+            // The ten spawns pushed the entry's own deadline out, and a tick cycle honours it (T5
+            // before T6), so let it elapse before the tick.
+            ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
+            spawner.OnTick();
+
+            Assert.Equal(11, spawner.Spawned.Count);
+            Assert.Equal(0, spawner.PendingCycleCount);
+        }
+        finally
+        {
+            ReentrantProbeRule.Reset();
+            player.Delete();
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void Script_TickInitiatedCycle_DrainsFollowUpsInTheSameTick()
+    {
+        // A cycle started by the tick is not inside a drain, so its follow-ups have no outer loop
+        // waiting for them: the cycle itself has to hand them to the drain list on the way out, or
+        // they would sit until the next tick.
+        var spawner = Place(50);
+        spawner.ModernEntries[0].PositioningRule = ExternalTriggerProbeRule.Name;
+        ExternalTriggerProbeRule.Watch(spawner);
+        try
+        {
+            spawner.OnTick();
+
+            // The tick's own cycle plus ten drained follow-ups: the eleventh request is refused by the
+            // recursion limit and waits for the next tick rather than running away.
+            Assert.Equal(11, spawner.Spawned.Count);
+            Assert.Equal(1, spawner.PendingCycleCount);
+
+            // ...and that next tick actually comes: the tick that hit the cap re-armed the timer at
+            // the earliest entry deadline, which is when T5 lets the retained slot run. (The event
+            // path has no tick to re-arm it, so there the cap arms it itself; see
+            // Script_ReentrantEvent_IsQueuedAndBoundedByTheRecursionLimit.)
+            Assert.True(spawner.Running);
+            Assert.True(spawner.NextSpawn > TimeSpan.Zero);
+
+            ExternalTriggerProbeRule.Reset();
+
+            // The eleven spawns pushed the entry's own deadline out, and a tick cycle honours it
+            // (T5 before T6), so let it elapse before asking for the retained slot.
+            ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
+            spawner.OnTick();
+
+            Assert.Equal(12, spawner.Spawned.Count);
+            Assert.Equal(0, spawner.PendingCycleCount);
+        }
+        finally
+        {
+            ExternalTriggerProbeRule.Reset();
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
     #endregion
 
     /// <summary>
