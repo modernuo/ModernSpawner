@@ -150,8 +150,8 @@ Players never interact with it directly; they experience its output.
 See `xmlspawner-migration.md`. v1 target: offline conversion of `<Spawns><Points>` files into DTO JSON with
 a report; live ModernUO import of the result.
 
-Status: Partial. Two in-game importers create spawners directly in the world: `[ImportXmlSpawners` reads
-`<Spawns><Points>`, and `[ImportXmlSpawners` returns a migration report. There is no offline conversion to DTO
+Status: Partial. One in-game importer, `[ImportXmlSpawners`, reads `<Spawns><Points>` files, creates spawners
+directly in the world and reports notes for anything it approximated or dropped. There is no offline conversion to DTO
 JSON yet.
 
 ### 5.8 Staff UI
