@@ -208,14 +208,8 @@ public sealed class BinderTests : IDisposable
     }
 
     [Fact]
-    public void LegacyWhen_AppliesTriggerWhenRules()
+    public void TriggerWhen_RefusesImpureFunctions()
     {
-        var engine = new ExpressionEngine();
-
-        Assert.True(engine.Compile("abs(-2) > 1").IsValid);
-        Assert.False(engine.Compile("Abs(-2) > 1").IsValid);
-        Assert.False(engine.Compile("target.Hits > 0").IsValid);
-        Assert.False(engine.Compile("entry.Count > 0").IsValid);
-        Assert.False(engine.Compile($"{ImpureName}()").IsValid);
+        Assert.False(ScriptCompiler.Compile($"{ImpureName}()", ScriptKind.TriggerWhen).IsValid);
     }
 }

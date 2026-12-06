@@ -10,12 +10,11 @@ namespace Server.Engines.ModernSpawner;
 
 /// <summary>
 /// Wizard-style gump for exporting spawner configurations to files.
-/// Supports JSON and YAML formats with various export options.
+/// Exports to JSON.
 /// </summary>
 public class SpawnerExportGump : DynamicGump
 {
     private readonly ModernSpawner _spawner;
-    private bool _useYaml;
     private string _lastExportPath;
     private string _fileName;
 
@@ -30,21 +29,18 @@ public class SpawnerExportGump : DynamicGump
     private const int ButtonId_Cancel = 0;
     private const int ButtonId_Export = 1;
     private const int ButtonId_Back = 2;
-    private const int ButtonId_SelectJson = 3;
     private const int ButtonId_ListFiles = 4;
     private const int ButtonId_Import = 5;
     private const int ButtonId_OpenFolder = 6;
-    private const int ButtonId_SelectYaml = 7;
 
     public override bool Singleton => true;
 
     /// <param name="fileName">The file name to show; null shows a name generated from the spawner.</param>
     public SpawnerExportGump(
-        ModernSpawner spawner, bool useYaml = false, string lastExportPath = null, string fileName = null
+        ModernSpawner spawner, string lastExportPath = null, string fileName = null
     ) : base(50, 50)
     {
         _spawner = spawner;
-        _useYaml = useYaml;
         _lastExportPath = lastExportPath;
         _fileName = fileName;
     }
@@ -79,19 +75,8 @@ public class SpawnerExportGump : DynamicGump
         builder.AddTextEntry(104, y - 1, 243, 20, 0, TextId_FileName, _fileName ?? GenerateDefaultFileName());
         y += 28;
 
-        // Format toggle
-        builder.AddLabel(20, y, 0x384, "Format:");
-        builder.AddButton(80, y - 3, _useYaml ? 0xD2 : 0xD3, _useYaml ? 0xD3 : 0xD2, ButtonId_SelectJson);
-        builder.AddLabel(105, y, 0x384, "JSON");
-        builder.AddButton(160, y - 3, _useYaml ? 0xD3 : 0xD2, _useYaml ? 0xD2 : 0xD3, ButtonId_SelectYaml);
-        builder.AddLabel(185, y, 0x384, "YAML");
-        y += 28;
-
         // Format description
-        var formatDesc = _useYaml
-            ? "YAML: Best for complex scripts, more readable, supports comments"
-            : "JSON: Universal format, works with most tools, strict syntax";
-        builder.AddHtml(20, y, Width - 40, 20, formatDesc, "#808080");
+        builder.AddHtml(20, y, Width - 40, 20, "JSON: Universal format, works with most tools, strict syntax", "#808080");
         y += 25;
 
         // Export button
@@ -175,14 +160,6 @@ public class SpawnerExportGump : DynamicGump
                 from.SendGump(new SpawnerSettingsGump(_spawner));
                 return;
 
-            case ButtonId_SelectJson:
-                _useYaml = false;
-                break;
-
-            case ButtonId_SelectYaml:
-                _useYaml = true;
-                break;
-
             case ButtonId_Export:
                 {
                     var fileNameEntry = info.GetTextEntry(TextId_FileName);
@@ -191,7 +168,7 @@ public class SpawnerExportGump : DynamicGump
                     // Add extension if not present
                     if (!Path.HasExtension(fileName))
                     {
-                        fileName += _useYaml ? ".yaml" : ".json";
+                        fileName += ".json";
                     }
 
                     try
@@ -223,7 +200,7 @@ public class SpawnerExportGump : DynamicGump
         // Keep what was typed: re-sending with the generated name would discard it.
         var typedName = info.GetTextEntry(TextId_FileName)?.Trim();
         from.SendGump(
-            new SpawnerExportGump(_spawner, _useYaml, _lastExportPath, string.IsNullOrEmpty(typedName) ? null : typedName)
+            new SpawnerExportGump(_spawner, _lastExportPath, string.IsNullOrEmpty(typedName) ? null : typedName)
         );
     }
 

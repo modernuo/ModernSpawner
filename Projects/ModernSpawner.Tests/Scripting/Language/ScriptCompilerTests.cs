@@ -1,7 +1,6 @@
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Xunit;
-using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
 namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 
@@ -94,7 +93,7 @@ public class ScriptCompilerTests
 
         Assert.True(script.IsValid);
         Assert.Empty(script.Errors);
-        Assert.Same(LanguageScript.Empty(ScriptKind.BeforeSpawn), script);
+        Assert.Same(CompiledScript.Empty(ScriptKind.BeforeSpawn), script);
         Assert.Equal(ScriptKind.BeforeSpawn, script.Kind);
 
         var frame = new ScriptFrame();
@@ -108,7 +107,7 @@ public class ScriptCompilerTests
         var script = ScriptCompiler.Compile(" ", ScriptKind.TriggerWhen);
 
         Assert.True(script.IsValid);
-        Assert.Same(LanguageScript.Empty(ScriptKind.TriggerWhen), script);
+        Assert.Same(CompiledScript.Empty(ScriptKind.TriggerWhen), script);
     }
 
     [Fact]

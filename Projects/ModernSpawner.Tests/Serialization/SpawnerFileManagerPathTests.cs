@@ -26,7 +26,7 @@ public class SpawnerFileManagerPathTests
 
     [Theory]
     [InlineData("spawner.json")]
-    [InlineData("my spawner.yaml")]
+    [InlineData("my spawner.json")]
     public void TryResolvePath_BareName_ResolvesInsideRoot(string name)
     {
         Assert.True(SpawnerFileManager.TryResolvePath(name, out var fullPath));

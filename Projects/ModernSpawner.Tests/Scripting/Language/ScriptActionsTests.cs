@@ -5,7 +5,6 @@ using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Server.Items;
 using Server.Mobiles;
 using Xunit;
-using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
 namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 
@@ -74,7 +73,7 @@ public sealed class ScriptActionsTests : IDisposable
         return player;
     }
 
-    private static LanguageScript CompileValid(string source, ScriptKind kind = ScriptKind.EntrySpawn)
+    private static CompiledScript CompileValid(string source, ScriptKind kind = ScriptKind.EntrySpawn)
     {
         var script = ScriptCompiler.Compile(source, kind);
         Assert.True(script.IsValid, script.Errors.Count > 0 ? script.Errors[0].ToString() : "no errors");
@@ -702,6 +701,23 @@ public sealed class ScriptActionsTests : IDisposable
                 player
             )
         );
+    }
+
+    [Theory]
+    [InlineData("sound()")]
+    [InlineData("setOn(trigMob)")]
+    [InlineData("nosuchaction(1)")]
+    public void BadActionCalls_AreCompileErrors(string source)
+    {
+        Assert.False(ScriptCompiler.Compile(source, ScriptKind.AfterSpawn).IsValid);
+    }
+
+    [Theory]
+    [InlineData("sound(\"notanumber\")")]
+    [InlineData("effect(\"notanumber\")")]
+    public void NonNumericIds_FailAtTheCall(string source)
+    {
+        Assert.NotEmpty(ExecuteFailing(source, NewPlayer()).Reason);
     }
 
     [Fact]

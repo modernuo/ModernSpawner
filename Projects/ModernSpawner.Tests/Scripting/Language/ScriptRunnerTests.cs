@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Xunit;
-using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
 namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 
@@ -25,7 +24,7 @@ public sealed class ScriptRunnerTests : IDisposable
     private static readonly List<string> _records = [];
     private static readonly List<int> _recurseDepths = [];
     private static readonly List<ScriptResult> _recurseResults = [];
-    private static LanguageScript _recurseScript;
+    private static CompiledScript _recurseScript;
     private static ScriptFrame _captured;
 
     private readonly ModernSpawner _spawner;
@@ -100,7 +99,7 @@ public sealed class ScriptRunnerTests : IDisposable
         return ScriptValue.Nil;
     }
 
-    private static LanguageScript CompileValid(string source, ScriptKind kind)
+    private static CompiledScript CompileValid(string source, ScriptKind kind)
     {
         var script = ScriptCompiler.Compile(source, kind);
         Assert.True(script.IsValid, script.Errors.Count > 0 ? script.Errors[0].ToString() : "no errors");
@@ -153,7 +152,7 @@ public sealed class ScriptRunnerTests : IDisposable
         );
         Assert.Equal(
             ScriptResult.Skipped,
-            ScriptRunner.Run(LanguageScript.Empty(ScriptKind.Activate), _spawner, null, null, null)
+            ScriptRunner.Run(CompiledScript.Empty(ScriptKind.Activate), _spawner, null, null, null)
         );
 
         var invalid = ScriptCompiler.Compile("local = ", ScriptKind.EntrySpawn);
@@ -182,7 +181,7 @@ public sealed class ScriptRunnerTests : IDisposable
         var compiledEmpty = ScriptCompiler.Compile("", ScriptKind.TriggerWhen);
         Assert.True(ScriptRunner.EvaluateCondition(compiledEmpty, _spawner, null, null));
 
-        var empty = LanguageScript.Empty(ScriptKind.EntryCondition);
+        var empty = CompiledScript.Empty(ScriptKind.EntryCondition);
         Assert.True(ScriptRunner.EvaluateCondition(empty, _spawner, null, null));
         Assert.True(ScriptRunner.EvaluateCondition(null, _spawner, null, null));
     }

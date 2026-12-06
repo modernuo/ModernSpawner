@@ -4,7 +4,6 @@ using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Items;
 using Server.Mobiles;
 using Xunit;
-using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
 namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 
@@ -32,7 +31,7 @@ public sealed class ScriptAccessTests : IDisposable
         _spawner.Delete();
     }
 
-    private static LanguageScript CompileValid(string source, ScriptKind kind = ScriptKind.EntrySpawn)
+    private static CompiledScript CompileValid(string source, ScriptKind kind = ScriptKind.EntrySpawn)
     {
         var script = ScriptCompiler.Compile(source, kind);
         Assert.True(script.IsValid, script.Errors.Count > 0 ? script.Errors[0].ToString() : "no errors");
@@ -46,14 +45,14 @@ public sealed class ScriptAccessTests : IDisposable
         return script.Errors[0];
     }
 
-    private void Execute(LanguageScript script, Mobile trigMob, ModernSpawnerEntry entry = null, IEntity target = null)
+    private void Execute(CompiledScript script, Mobile trigMob, ModernSpawnerEntry entry = null, IEntity target = null)
     {
         var frame = new ScriptFrame();
         frame.Initialize(script, _spawner, entry, target, trigMob);
         script.Body.Execute(frame);
     }
 
-    private ScriptRuntimeError ExecuteFailing(LanguageScript script, Mobile trigMob) =>
+    private ScriptRuntimeError ExecuteFailing(CompiledScript script, Mobile trigMob) =>
         Assert.Throws<ScriptRuntimeError>(() => Execute(script, trigMob));
 
     private bool When(string source, Mobile trigMob) =>

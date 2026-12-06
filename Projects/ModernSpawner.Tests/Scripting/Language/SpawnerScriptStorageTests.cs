@@ -194,8 +194,8 @@ public sealed class SpawnerScriptStorageTests : IDisposable
     [Fact]
     public void Delete_Spawner_LeavesNoRegistryState()
     {
-        // Task 11 deletes ScriptRegistry; then this also asserts
-        // typeof(ModernSpawner).Assembly.GetType("Server.Engines.ModernSpawner.Scripting.ScriptRegistry") == null.
+        Assert.Null(typeof(ModernSpawner).Assembly.GetType("Server.Engines.ModernSpawner.Scripting.ScriptRegistry"));
+
         foreach (var field in typeof(ModernSpawner).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
         {
             if (field.Name.Contains("Script", StringComparison.Ordinal))

@@ -21,7 +21,6 @@
 
   <ItemGroup>
     <PackageReference Include="ModernUO.Serialization.Generator" Version="4.4.0" PrivateAssets="all" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 
   <ItemGroup>

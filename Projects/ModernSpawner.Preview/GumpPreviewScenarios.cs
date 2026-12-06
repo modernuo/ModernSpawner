@@ -100,7 +100,7 @@ public static class GumpPreviewScenarios
             nameof(ConditionBuilderGump)   => new ConditionBuilderGump(spawner, entry, ConditionBuilderTarget.Spawner),
             nameof(PropertyBuilderGump)    => new PropertyBuilderGump(spawner, entry),
             nameof(SpawnerExportGump)      => full
-                ? new SpawnerExportGump(spawner, true, Path.Combine("Export", "Spawners", "a-rather-long-spawner-export-name.yaml"))
+                ? new SpawnerExportGump(spawner, Path.Combine("Export", "Spawners", "a-rather-long-spawner-export-name.json"))
                 : new SpawnerExportGump(spawner),
             nameof(SpawnerImportGump)      => new SpawnerImportGump(spawner),
             _                              => null

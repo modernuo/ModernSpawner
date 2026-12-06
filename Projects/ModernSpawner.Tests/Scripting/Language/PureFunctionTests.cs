@@ -2,7 +2,6 @@ using System;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Xunit;
-using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
 namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 
@@ -13,7 +12,7 @@ namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 [Collection(ScriptCompilerCollection.Name)]
 public class PureFunctionTests
 {
-    private static LanguageScript CompileValid(string source)
+    private static CompiledScript CompileValid(string source)
     {
         var script = ScriptCompiler.Compile(source, ScriptKind.TriggerWhen);
         Assert.True(script.IsValid, script.Errors.Count > 0 ? script.Errors[0].ToString() : "no errors");

@@ -7,7 +7,7 @@ namespace Server.Engines.ModernSpawner.Serialization;
 
 /// <summary>
 /// Unified file-based export/import system for ModernSpawner configurations.
-/// Handles both JSON (spawner configs) and YAML (complex scripts) formats.
+/// Handles the JSON format.
 /// </summary>
 public static class SpawnerFileManager
 {
@@ -88,25 +88,7 @@ public static class SpawnerFileManager
 
         var filePath = ResolvePathOrThrow(fileName);
         EnsureExportDirectory();
-        var extension = Path.GetExtension(fileName).ToLowerInvariant();
-
-        switch (extension)
-        {
-            case ".yaml":
-            case ".yml":
-                {
-                    var scriptData = ScriptYamlSerializer.FromSpawner(spawner);
-                    ScriptYamlSerializer.ToFile(scriptData, filePath);
-                    break;
-                }
-
-            case ".json":
-            default:
-                {
-                    SpawnerJsonExporter.ToFile(spawner, filePath);
-                    break;
-                }
-        }
+        SpawnerJsonExporter.ToFile(spawner, filePath);
 
         return filePath;
     }
@@ -150,13 +132,7 @@ public static class SpawnerFileManager
             throw new FileNotFoundException($"Spawner file not found: {filePath}");
         }
 
-        var extension = Path.GetExtension(filePath).ToLowerInvariant();
-
-        return extension switch
-        {
-            ".yaml" or ".yml" => ImportFromYaml(filePath, map),
-            _ => ImportFromJson(filePath, map)
-        };
+        return ImportFromJson(filePath, map);
     }
 
     /// <summary>
@@ -196,25 +172,8 @@ public static class SpawnerFileManager
             throw new FileNotFoundException($"Configuration file not found: {filePath}");
         }
 
-        var extension = Path.GetExtension(filePath).ToLowerInvariant();
-
-        switch (extension)
-        {
-            case ".yaml":
-            case ".yml":
-                {
-                    var scriptData = ScriptYamlSerializer.FromFile(filePath);
-                    ScriptYamlSerializer.ApplyToSpawner(scriptData, spawner);
-                    break;
-                }
-
-            default:
-                {
-                    var jsonData = SpawnerJsonImporter.FromFile(filePath);
-                    SpawnerJsonImporter.ConfigureSpawner(spawner, jsonData);
-                    break;
-                }
-        }
+        var jsonData = SpawnerJsonImporter.FromFile(filePath);
+        SpawnerJsonImporter.ConfigureSpawner(spawner, jsonData);
     }
 
     /// <summary>
@@ -228,7 +187,7 @@ public static class SpawnerFileManager
             .Where(f =>
             {
                 var ext = Path.GetExtension(f).ToLowerInvariant();
-                return ext is ".json" or ".yaml" or ".yml";
+                return ext is ".json";
             })
             .Select(Path.GetFileName);
     }
@@ -251,23 +210,7 @@ public static class SpawnerFileManager
                 return false;
             }
 
-            var extension = Path.GetExtension(filePath).ToLowerInvariant();
-
-            switch (extension)
-            {
-                case ".yaml":
-                case ".yml":
-                    {
-                        ScriptYamlSerializer.FromFile(filePath);
-                        break;
-                    }
-
-                default:
-                    {
-                        SpawnerJsonImporter.FromFile(filePath);
-                        break;
-                    }
-            }
+            SpawnerJsonImporter.FromFile(filePath);
 
             return true;
         }
@@ -289,52 +232,33 @@ public static class SpawnerFileManager
         }
 
         var info = new FileInfo(filePath);
-        var extension = Path.GetExtension(filePath).ToLowerInvariant();
-
         var fileInfo = new SpawnerFileInfo
         {
             FileName = info.Name,
             FilePath = filePath,
             FileSize = info.Length,
             LastModified = info.LastWriteTime,
-            Format = extension is ".yaml" or ".yml" ? "YAML" : "JSON"
+            Format = "JSON"
         };
 
         try
         {
-            switch (extension)
+            var content = File.ReadAllText(filePath).TrimStart();
+            if (content.StartsWith('[', StringComparison.Ordinal))
             {
-                case ".yaml":
-                case ".yml":
-                    {
-                        var scriptData = ScriptYamlSerializer.FromFile(filePath);
-                        fileInfo.SpawnerName = scriptData.Name;
-                        fileInfo.Description = scriptData.Description;
-                        fileInfo.EntryCount = scriptData.Entries?.Count ?? 0;
-                        break;
-                    }
-
-                default:
-                    {
-                        var content = File.ReadAllText(filePath).TrimStart();
-                        if (content.StartsWith('[', StringComparison.Ordinal))
-                        {
-                            var exports = SpawnerJsonImporter.FromArrayFile(filePath);
-                            fileInfo.SpawnerName = $"{exports.Count} spawners";
-                            fileInfo.IsMultiple = true;
-                            fileInfo.EntryCount = exports.Sum(e => e.Entries?.Count ?? 0);
-                        }
-                        else
-                        {
-                            var jsonData = SpawnerJsonImporter.FromFile(filePath);
-                            fileInfo.SpawnerName = jsonData.Name;
-                            fileInfo.EntryCount = jsonData.Entries?.Count ?? 0;
-                            fileInfo.Location = jsonData.Location != null
-                                ? $"{jsonData.Location.X},{jsonData.Location.Y},{jsonData.Location.Z} ({jsonData.Location.Map})"
-                                : null;
-                        }
-                        break;
-                    }
+                var exports = SpawnerJsonImporter.FromArrayFile(filePath);
+                fileInfo.SpawnerName = $"{exports.Count} spawners";
+                fileInfo.IsMultiple = true;
+                fileInfo.EntryCount = exports.Sum(e => e.Entries?.Count ?? 0);
+            }
+            else
+            {
+                var jsonData = SpawnerJsonImporter.FromFile(filePath);
+                fileInfo.SpawnerName = jsonData.Name;
+                fileInfo.EntryCount = jsonData.Entries?.Count ?? 0;
+                fileInfo.Location = jsonData.Location != null
+                    ? $"{jsonData.Location.X},{jsonData.Location.Y},{jsonData.Location.Z} ({jsonData.Location.Map})"
+                    : null;
             }
 
             fileInfo.IsValid = true;
@@ -352,23 +276,6 @@ public static class SpawnerFileManager
     {
         var data = SpawnerJsonImporter.FromFile(filePath);
         return SpawnerJsonImporter.CreateSpawner(data, map);
-    }
-
-    private static ModernSpawner ImportFromYaml(string filePath, Map map)
-    {
-        var scriptData = ScriptYamlSerializer.FromFile(filePath);
-
-        // Create a new spawner and apply the script configuration
-        var spawner = new ModernSpawner();
-
-        if (map != null)
-        {
-            spawner.MoveToWorld(new Point3D(0, 0, 0), map);
-        }
-
-        ScriptYamlSerializer.ApplyToSpawner(scriptData, spawner);
-
-        return spawner;
     }
 
     private static string GenerateFileName(ModernSpawner spawner)

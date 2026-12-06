@@ -398,8 +398,6 @@ public partial class ModernSpawner : Spawner
         int maxCount = 1,
         string properties = null,
         string parameters = null,
-        string onSpawnScript = null,
-        string onDespawnScript = null,
         string positioningRule = null,
         string spawnGroup = null,
         TimeSpan minDelay = default,
@@ -408,8 +406,6 @@ public partial class ModernSpawner : Spawner
     )
     {
         var entry = (ModernSpawnerEntry)AddEntry(creatureName, probability, maxCount, dotimer, properties, parameters);
-        entry.OnSpawnScript = onSpawnScript;
-        entry.OnDespawnScript = onDespawnScript;
         entry.PositioningRule = positioningRule;
         entry.SpawnGroup = spawnGroup;
         entry.MinDelay = minDelay;

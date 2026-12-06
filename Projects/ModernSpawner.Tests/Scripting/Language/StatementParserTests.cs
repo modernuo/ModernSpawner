@@ -3,7 +3,6 @@ using System.Text;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Tests.Fixtures;
 using Xunit;
-using LanguageScript = Server.Engines.ModernSpawner.Scripting.Language.CompiledScript;
 
 namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 
@@ -14,9 +13,9 @@ namespace Server.Engines.ModernSpawner.Tests.Scripting.Language;
 [Collection(ScriptCompilerCollection.Name)]
 public class StatementParserTests
 {
-    private static LanguageScript Compile(string source) => ScriptCompiler.Compile(source, ScriptKind.EntrySpawn);
+    private static CompiledScript Compile(string source) => ScriptCompiler.Compile(source, ScriptKind.EntrySpawn);
 
-    private static LanguageScript CompileValid(string source)
+    private static CompiledScript CompileValid(string source)
     {
         var script = Compile(source);
         Assert.True(script.IsValid, script.Errors.Count > 0 ? script.Errors[0].ToString() : "no errors");
@@ -31,7 +30,7 @@ public class StatementParserTests
     }
 
     /// <summary>Runs a valid script on a frame with no roots and returns the frame for its locals.</summary>
-    private static ScriptFrame Run(LanguageScript script, out StatementResult result)
+    private static ScriptFrame Run(CompiledScript script, out StatementResult result)
     {
         var frame = new ScriptFrame();
         frame.Initialize(script, null, null, null, null);
