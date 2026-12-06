@@ -23,7 +23,7 @@ public static class ModernSpawnerAccess
     public const bool DefaultLogAllActions = false;
     public const bool DefaultBroadcastFailures = true;
 
-    /// <summary>Opening the gumps, the <c>[ModernSpawner</c> command and the context menu.</summary>
+    /// <summary>Opening a spawner's gumps by double-click, and every gump response.</summary>
     public static AccessLevel Open { get; private set; } = DefaultOpen;
 
     /// <summary>Saving any Tier-1 script or condition.</summary>

@@ -3,13 +3,12 @@
 How staff write scripts for ModernSpawner: where they go, the language, what a script can see and do, and
 what happens when one fails. This is the author's guide; the design behind it is `architecture.md` §6.
 
-Scripting is Tier 1 of the D4 design and is built. Two pieces are still to come and are marked **(planned)**
-where they appear: multi-line script fields in the gumps and per-entry conditions (D4 PR 2), and C#
-behaviours for anything that reaches beyond one spawner (Tier 2).
+Scripting is Tier 1 of the D4 design and is built. C# behaviours for anything that reaches beyond one
+spawner (Tier 2) are still to come and are marked **planned** where they appear.
 
 ## 1. Where scripts run
 
-A spawner has six hooks, and each trigger can carry a `when:` condition.
+A spawner has four hooks and each entry has three; each trigger can also carry a `when:` condition.
 
 | Hook | Edited in | Runs |
 |---|---|---|
@@ -17,13 +16,26 @@ A spawner has six hooks, and each trigger can carry a `when:` condition.
 | OnDeactivate | Scripts gump | when the spawner stops |
 | OnBeforeSpawn | Scripts gump | before each spawn cycle; `cancel()` vetoes the cycle |
 | OnAfterSpawn | Scripts gump | after each spawn cycle |
-| Entry OnSpawn | entry wizard | on each entity the entry spawns, right after it is placed |
-| Entry OnDespawn | entry wizard | when a creature the entry spawned dies |
+| Entry condition | entry wizard, Scripts page | before each attempt to spawn from the entry; false skips the attempt (below) |
+| Entry OnSpawn | entry wizard (Scripts page; the main grid holds a one-line field) | on each entity the entry spawns, right after it is placed |
+| Entry OnDespawn | entry wizard, Scripts page | when a creature the entry spawned dies |
 | Trigger `when:` | trigger definition | each time the trigger matches; false refuses the trigger |
 
-Every hook except `when:` is a **script**: a list of statements. A `when:` (and, when it lands, an entry
-condition) is a **condition**: one expression and nothing else, so it can be evaluated at no cost to the
+Every hook except `when:` is a **script**: a list of statements. A `when:` and an entry
+condition are each a **condition**: one expression and nothing else, so it can be evaluated at no cost to the
 world. Conditions may not call actions or declare locals.
+
+An **entry condition** gates one entry. It is evaluated before every attempt to spawn from that entry, on
+every spawn path (timed, triggered, manual). When it is false, fails at run time, or is a stored source that
+does not compile, that attempt is skipped: nothing spawns that cycle, and no other entry is rolled in its
+place. The entry tries again after the shorter of its minimum delay and 30 seconds. An entry with no
+condition costs one empty check. The roots are `spawner`, `entry` and `trigMob` (nil for a timed or manual
+cycle); there is no `target`.
+
+```lua
+-- Entry condition: only spawn this entry while fewer than five players are near
+playersNearby(30) < 5
+```
 
 `when:` is always the last token of a trigger definition and takes the rest of the line, colons included:
 
@@ -34,11 +46,17 @@ speech:<base64 keyword>:true:false:4:true:30:when:trigMob.Karma < 0 and not isDa
 
 ### Editing in the gumps
 
-Gump script fields are single-line and hold at most 239 characters, the most a client sends back for one
-field. Separate statements with spaces or `;`. When you save, the source is compiled; if it does not
-compile, the save is refused, the old script is kept, and you see the first error with its line and
-column. A script that cannot fit the field (one that arrived by import with line breaks or more than 239
-characters) is shown read-only, so pressing OK never rewrites it. Multi-line editing is **(planned)**.
+Gump script fields are six lines of up to 239 characters each, 239 being the most a client sends back for
+one text entry. A script that fits is shown across the lines, and a status line under the field reads
+`(none)` for an empty field, `OK` when the stored source compiles, or `line L, col C: message` for the first
+error. Statements may also be separated by spaces or `;` within a line. When you save, the source is
+compiled; if it does not compile, the save is refused, the old script is kept, and you see the first error
+with its line and column. A stored script of more than six lines, or with a line over 239 characters (one
+that arrived by import), is shown read-only, so pressing OK never rewrites it.
+
+The Scripts gump holds two hooks per page. The entry wizard has a Scripts page with Condition, OnSpawn and
+OnDespawn. The entry grid keeps a one-line OnSpawn field; a longer OnSpawn script shows a label there
+instead and is edited on the wizard's Scripts page.
 
 Saving a script needs `modernSpawner.access.editScripts` (GameMaster by default) and is always written to
 the audit log (§8).
@@ -60,6 +78,11 @@ if isDay() or playersNearby(30) == 0 then cancel() end
 ```lua
 -- Entry OnDespawn: reward the killer
 if trigMob and trigMob.Player then give(trigMob, "Gold", "Amount 50") msg(trigMob, "You feel richer.") end
+```
+
+```lua
+-- Entry condition: skip this entry unless it is night
+isNight()
 ```
 
 ```
@@ -143,6 +166,7 @@ A root is a name that refers to an object in the world. Which roots exist depend
 |---|---|---|---|---|
 | OnActivate / OnDeactivate | this spawner | – | – | nil |
 | OnBeforeSpawn / OnAfterSpawn | this spawner | – | – | the mobile that caused the cycle, or nil |
+| Entry condition | this spawner | this entry | – | the mobile that caused the cycle, or nil |
 | Entry OnSpawn | this spawner | this entry | the spawned entity | the mobile that caused the cycle, or nil |
 | Entry OnDespawn | this spawner | this entry | the dying creature | the killer, or nil |
 | Trigger `when:` | this spawner | – | – | the mobile the trigger is testing |
@@ -179,6 +203,9 @@ For `target` and `trigMob` the type is only known at run time, so a missing prop
   | Root | Read and write | Read only |
   |---|---|---|
   | `spawner` | `Notes`, `Running`, `HoldSequence` | `CurrentSubgroup`, `Count`, `HomeRange`, `Name` |
+
+  `Count` is the spawner's maximum count, not how many are spawned now; scripts cannot see the live count.
+
   | `entry` | – | `Subgroup`, `SpawnedName`, `SpawnedMaxCount`, `MinDelay`, `MaxDelay` |
 
 - **Never writable**, at any level: `AccessLevel`, `Account`, `Serial`, `Deleted`, `Player`, in any segment
@@ -306,9 +333,18 @@ nothing is rolled back. A runtime failure is any of:
 Each failure is logged with the spawner's serial, the hook, line:column and the message. A failure at the
 same line of the same script is logged at most once a minute.
 
+Failures are also **broadcast** to the staff who can fix them: every online mobile at or above
+`modernSpawner.access.open` gets one line naming the spawner, its location, the hook and the message. A
+spawner sends at most one line a minute, and at most 20 lines go out per minute across the shard. Failures
+over that limit are counted, and the count is sent as one "N more script failures suppressed" line with the
+next failure that arrives after the minute has passed. Set `modernSpawner.audit.broadcastFailures` to false
+to turn the broadcast off; the log is unaffected.
+
 Failures in gating hooks fail closed:
 
 - A `when:` that fails counts as false: the trigger is refused.
+- An entry condition that fails, or that is stored but does not compile, counts as false: the entry is
+  skipped for that attempt.
 - An **OnBeforeSpawn that fails, or that is stored but does not compile, vetoes the spawn**. A spawner
   whose guard is broken stops spawning instead of spawning unguarded. A script that does not compile can
   only arrive by import or an old save; the gumps never store one.
@@ -319,9 +355,12 @@ Access levels are shard settings in ModernUO's server configuration:
 
 | Setting | Default | Controls |
 |---|---|---|
+| `modernSpawner.access.open` | GameMaster | who may open a spawner's gumps (double-click); every gump response checks it again, so a demoted staff member's open gump stops working |
+| `modernSpawner.access.importExport` | Developer | who may use the import and export commands and gumps (`ImportModernSpawners`, `ImportXmlAsModern`, `ExportModernSpawner`, `ImportXmlSpawners`) |
 | `modernSpawner.access.editScripts` | GameMaster | who may save a script or condition |
 | `modernSpawner.access.scriptLevel` | GameMaster | what scripts may read, write and create (§5.2) |
 | `modernSpawner.audit.logAllActions` | false | log every action, not only those touching players |
+| `modernSpawner.audit.broadcastFailures` | true | send script failures to online staff at or above `open` (§7) |
 
 Audit lines go to ModernUO's command log. Always logged:
 
@@ -329,7 +368,7 @@ Audit lines go to ModernUO's command log. Always logged:
 - every import that brings scripts in, with the staff member and file where known;
 - every `delete`;
 - actions that touch a player: `give`/`add`/`equip` into a player or a player's container, `take` from a
-  player, `say` and `freeze` on a player, and any property write whose path touches a player.
+  player, `say` (with its text) and `freeze` on a player (`msg` is never audited), and any property write whose path touches a player.
 
 Log text is escaped so a script cannot forge log lines. Each hook
 remembers its last editor; a script that came in by import shows `import:` and the editor the file named.
@@ -348,7 +387,7 @@ The XmlSpawner importer translates what it can into this language and reports wh
 | XmlSpawner | ModernSpawner |
 |---|---|
 | `PlayerPropertyName` test such as `Karma<0` | `when:trigMob.Karma < 0` on the trigger |
-| `#CONDITION,expr/` on an entry | entry condition **(planned)** |
+| `#CONDITION,expr/` on an entry | entry condition (§1) |
 | `/Prop/Value` on a spawn line | entry `Properties` in `Name Value` form |
 | `/Prop/RND,a,b` | entry OnSpawn `target.Prop = random(a, b)` |
 | `SETONTHIS/prop/value` | `spawner.Prop = value` (within the visible list, §5.2) |

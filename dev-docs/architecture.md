@@ -166,7 +166,7 @@ Four formats:
 ### 2.7 Gumps and perf (`Gumps/`, `Perf/`)
 
 Eight `DynamicGump`s on the current API. Four overflow their fixed heights; the trigger gump writes
-unregistered keys; script fields are single-line with a server-enforced 239-char cap. `SpawnerMetrics` is
+unregistered keys; script fields are six lines of up to 239 characters (the cap a client enforces per text entry), with a compile status line. `SpawnerMetrics` is
 an opt-in, zero-alloc counter set with seven `[ModernSpawnerPerf*` commands.
 
 ## 3. Cross-cutting facts
@@ -427,7 +427,7 @@ differences from the original plan noted inline.
 
 ## 6. One script language (D4)
 
-Tier 1, the language, is built (PR 1). Tier 2, behaviours, is planned and described last. The design is
+Tier 1, the language, is built. Tier 2, behaviours, is planned and described last. The design is
 the D4 design. The author's guide, with examples, is `scripting.md`.
 
 ### 6.1 Grammar
@@ -473,7 +473,7 @@ against another value of the same enum type by value; `..` prints the enum's nam
 | Spawner after-spawn | yes | – | – | cycle mobile | no |
 | Entry spawn | yes | yes | the spawned entity | cycle mobile | no |
 | Entry death | yes | yes | the dying entity | killer | no |
-| Entry condition (PR 2) | yes | yes | – | cycle mobile | yes |
+| Entry condition | yes | yes | – | cycle mobile | yes |
 | Trigger `when:` | yes | – | – | candidate mobile | yes |
 
 A root the hook does not provide is a compile error. A root that is nil at run time, or an entity that has
@@ -545,17 +545,18 @@ Every minimum level is a shard setting read through `ServerConfiguration.GetOrUp
 
 | Setting | Default | Gates |
 |---|---|---|
-| `modernSpawner.access.open` | GameMaster | Opening the gumps, the command and the context menu (PR 2 wires this) |
+| `modernSpawner.access.open` | GameMaster | Opening the gumps (double-click) and every gump response; a gump left open after a demotion stops working |
 | `modernSpawner.access.editScripts` | GameMaster | Saving any script or condition |
 | `modernSpawner.access.scriptLevel` | GameMaster | What scripts may read, write and create |
 | `modernSpawner.access.attachBehavior` | GameMaster | Setting a spawner's behaviour (Tier 2) |
-| `modernSpawner.access.importExport` | Developer | Import and export (PR 2 wires this) |
+| `modernSpawner.access.importExport` | Developer | The import and export commands and gumps (`ImportModernSpawners`, `ImportXmlAsModern`, `ExportModernSpawner`, `ImportXmlSpawners`); perf commands stay at Developer |
 | `modernSpawner.audit.logAllActions` | false | Logs every script action, not only those touching players |
+| `modernSpawner.audit.broadcastFailures` | true | Sends script failures to online staff at or above `open` (§6.7) |
 
 Audit lines go to ModernUO's command log. Always logged: every script save (editor, spawner serial, hook,
 old and new source) and every `delete`. Logged for actions that touch players: `give`/`add`/`equip` into a
-player or a player's container, `take` from a player, `say` and `freeze` on a player (audited by default,
-message text excluded), and any property write when an object on the path touches a player. Detail text is
+player or a player's container, `take` from a player, `say` (with its text) and `freeze` on a player (`msg` is
+not audited), and any property write when an object on the path touches a player. Detail text is
 escaped so a script cannot forge log lines. Each hook records its last editor; a script that arrived by
 import records `import:` and the editor the file named, or `import` when it named none. Every import path
 writes an import line: the `[ModernSpawner` import commands, the XmlSpawner importer, the gump's
@@ -570,11 +571,16 @@ apply-from-file and the file manager's imports (with the staff member and the fi
 - A runtime failure stops the whole script; statements already run keep their effects. A failure is a nil
   root written to or passed to an action, a failed conversion, denied access, an action that fails or the
   depth limit (10 nested script runs).
-- A failure in a gating script counts as no: a failing `when:` is false. An **invalid before-spawn script
+- A failure in a gating script counts as no: a failing `when:` is false, and a failing, false or
+  non-compiling entry condition skips that attempt (nothing else spawns that cycle; the entry retries after
+  `min(EffectiveMinDelay, 30 s)`). An **invalid before-spawn script
   vetoes the spawn** (fail closed), so a spawner whose guard no longer compiles stops spawning instead of
   spawning unguarded.
-- Each failure is logged with the spawner serial, hook, line:column and message. The broadcast to online
-  GMs is PR 2.
+- Each failure is logged with the spawner serial, hook, line:column and message. `ScriptFailureBroadcast`
+  also sends it to online mobiles at or above `modernSpawner.access.open`: one line per spawner per minute,
+  at most 20 per minute shard-wide. Failures over the cap are counted, and the count goes out as one "N more
+  script failures suppressed" line with the next failure after the minute rolls over. The broadcast is off
+  when `modernSpawner.audit.broadcastFailures` is false.
 - `when:` and spawn scripts allocate nothing per run, and a test proves it. Known gap: enum and decimal
   property writes still box.
 
@@ -618,11 +624,11 @@ name.
 
 - Gumps compute height from content and paginate unbounded lists.
 - `TriggerConfigGump` builds trigger objects; supports all types with typed fields.
-- Script fields are single-line (239 characters) in PR 1 and save through the checked setters, which refuse
+- Script fields are six lines of up to 239 characters each, with a status line `(none)`, `OK` or `line L, col C: message`, and save through the checked setters, which refuse
   an invalid source and show its errors. A field is saved only when its text differs from what it was
-  rendered with. A stored source the field cannot hold as it is (a line break, or longer than 239
+  rendered with. A stored source the field cannot hold as it is (more than six lines, or a line over 239
   characters; only an import can store one) is shown read-only, as its first line and a note, and an OK
-  never rewrites it. Multi-line fields with compile status, and the D7 path, are PR 2.
+  never rewrites it. The D7 long-script path is still open.
 - `[ModernSpawner` command (open by target, create at location, list nearby) and a context menu entry.
 - Condition builder removed.
 

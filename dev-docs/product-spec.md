@@ -102,12 +102,12 @@ Players never interact with it directly; they experience its output.
 | Feature | Status | v1 target |
 |---|---|---|
 | Language | Done: a strict Lua subset, compiled once and run on pooled frames; one language for all hooks and `when:` | One language: statements over the expression engine (**D4**) |
-| Hooks | Partial: 4 spawner + 2 entry hooks; no entry `condition` (PR 2) | Same, plus entry `condition` evaluated before each spawn of that entry |
+| Hooks | Done: 4 spawner + 3 entry hooks, including the entry `condition`, evaluated before each attempt to spawn from that entry; false or failed skips the attempt | Same, plus entry `condition` evaluated before each spawn of that entry |
 | Actions | Done for the Tier-1 set: `cancel`, `spawn`, `despawn`, `goto`, `activate`, `deactivate`, `add`, `equip`, `give`, `take`, `freeze`, `delete`, `msg`, `say`, `broadcast`, `sound`, `effect`, `setOn`; `COMMAND` deliberately excluded. Cross-spawner actions are Tier 2 by design | Local actions only in Tier 1; cross-spawner actions through behaviours (Tier 2) |
 | Conditionals | Done: `if … then … elseif … else … end` statements | `if … then … [else …]` statements |
 | Values | Done: locals, hex literals, `random()`, property paths with `.`, Lua truthiness and `and`/`or` | expression values everywhere; hex literals; random(); property paths with `.` |
 | Coercion | Done: the full matrix (numbers, hex, `TimeSpan`, `Point3D`, enums, map names); a failed conversion is a runtime failure, not a default. Known gap: enum and decimal property writes still box | Full matrix; failures are errors, not exceptions |
-| Validation and errors | Partial: compile half done (errors with line and column returned to the caller; gumps show them); runtime errors logged, GM broadcast pending (PR 2) | Compile errors returned to the caller; runtime errors logged and broadcast to online GMs once per spawner per minute |
+| Validation and errors | Done: compile errors with line and column returned to the caller and shown in the gumps' status line; runtime errors logged and broadcast to online staff at or above `open`, once per spawner per minute, capped at 20 per minute | Compile errors returned to the caller; runtime errors logged and broadcast to online GMs once per spawner per minute |
 | Re-entrancy | Done: events a script raises inside a cycle are queued, not nested, and the drain stops at 10 per spawner per round; nested script runs are limited to 10 | Depth limit 10 (XmlSpawner parity) |
 | Persistence | Done: scripts stored on the spawner as plain strings; no registry | Scripts stored on the spawner and entry as strings; compiled programs cached by source |
 | Access and audit | Done: shard access levels (`modernSpawner.access.*`), a script level with outranking and deny-list checks, audit log of script saves and player-touching actions | Settings in `modernuo.json`; audit through ModernUO's command log |
@@ -158,13 +158,13 @@ JSON yet.
 
 | Feature | Status | v1 target |
 |---|---|---|
-| Main entry gump | Partial: opens from double-click (Developer only); no `[ModernSpawner` command or context menu | Fixed; opens from double-click, `[ModernSpawner` command, and context menu |
+| Main entry gump | Partial: opens from double-click (GameMaster by default, `modernSpawner.access.open`); no `[ModernSpawner` command or context menu | Fixed; opens from double-click, `[ModernSpawner` command, and context menu |
 | Settings / Scripts / Export / Trigger / Condition gumps | Partial: every gump fits its frame (layout tests) and the trigger list paginates; heights are fixed constants | Heights computed from content; pagination where unbounded |
 | Trigger editor | Partial: builds trigger objects; can add only proximity and the two time windows | Builds trigger objects; offers all trigger types |
-| Script fields | Not started: editable text entries, no compile status | Show read-only preview + compile status; edit via **D7** path |
+| Script fields | Partial: six-line editable fields (239 characters per line) with a compile status line; sources over that stay read-only; no D7 path yet | Show read-only preview + compile status; edit via **D7** path |
 | Condition builder | Not started: still exists and opens from the scripts and entry gumps | Removed until the external editor exists |
 | Property builder | Not started: emits the legacy syntax | Emits the canonical `Properties` syntax |
-| Access level | Partial: import/export/perf at Developer as targeted; opening is Developer, not GameMaster | GameMaster for open/edit; Developer for import/export/perf (**D8**) |
+| Access level | Done: open and every gump response at GameMaster, import/export at Developer, perf commands at Developer (settings `modernSpawner.access.open` / `importExport`) | GameMaster for open/edit; Developer for import/export/perf (**D8**) |
 
 ## 6. Distribution
 
