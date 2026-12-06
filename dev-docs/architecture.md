@@ -394,7 +394,9 @@ differences from the original plan noted inline.
   window derives real time per game hour from `Clock.SecondsPerUOMinute` (5 s per UO minute, so a game
   hour is 5 real minutes and a game day two real hours) rather than restating it. A map change
   re-registers a spawner's triggers, so a gate recomputes its window against the new map's clock and
-  skill candidacy moves with it.
+  skill candidacy moves with it. The local clock also shifts by one minute per 16 tiles of X
+  (`Clock.GetTime`), so a same-map move that changes `X / 16` re-registers a spawner that holds a
+  game-time gate; other moves re-register nothing.
 - **Performance** (D2's own condition: no per-tick/per-movement regression at 12k+ spawners). Measured in
   `Release`, 12,000 spawners on one map, one player walking a 2,000-step lap: movement-dispatch steady
   state was ~144–162 ns/call and 72 B/call before D2, ~131–133 ns/call and 0 B/call after; ticking the

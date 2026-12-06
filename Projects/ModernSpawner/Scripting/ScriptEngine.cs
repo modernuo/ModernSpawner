@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using Server.Engines.ModernSpawner.Scripting.Ast;
+using Server.Logging;
 
 namespace Server.Engines.ModernSpawner.Scripting;
 
@@ -11,6 +12,8 @@ namespace Server.Engines.ModernSpawner.Scripting;
 /// </summary>
 public class ScriptEngine : IScriptEngine
 {
+    private static readonly ILogger Logger = LogFactory.GetLogger(typeof(ScriptEngine));
+
     /// <summary>
     /// Singleton instance for convenience.
     /// </summary>
@@ -54,7 +57,7 @@ public class ScriptEngine : IScriptEngine
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Script execution error: {ex.Message}");
+            Logger.Error(ex, "Script execution failed");
         }
     }
 

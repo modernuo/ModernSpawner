@@ -89,7 +89,7 @@ Status columns reflect the audit at `8935ca4`. "Target" is the v1 commitment.
 | Speech | Implemented | Kept; regex timeout; whether it may wake a stopped spawner is per-trigger (`wake:`) under **D2** |
 | Kill | Stubbed | Wired via a new upstream `BaseSpawner.OnSpawnedDeath` hook (the creature-death event fires after the spawner link is cleared) |
 | Skill | Stubbed | Wired to ModernUO's `SkillEvents.SkillUsed`, forwarded to players only (**D3**); outcome (any/success/failure) and min/max value-window semantics; `RequireLOS` is line of sight (`Mobile.InLOS`), not visibility; grammar owned by `SkillTrigger.Serialize()` |
-| Game-time window | Partial | Constant derived from `Clock.SecondsPerUOMinute`; recomputed on map change |
+| Game-time window | Partial | Constant derived from `Clock.SecondsPerUOMinute`; recomputed on a map change or a move that shifts the local clock (`X / 16`) |
 | Wall-clock window | Partial | Day/month filters apply to the open edge only; weekly/monthly recurrence exposed |
 | Legacy `timeofday` | Implemented | Retired as a trigger class; parses only as an alias onto `game_time_window` (importer maps to it) |
 | Gate vs fire semantics | Incoherent | Implemented as a state machine (gate set + bounded pending-cycle queue); tick precedence and event/administration transition table in `architecture.md` §5 |

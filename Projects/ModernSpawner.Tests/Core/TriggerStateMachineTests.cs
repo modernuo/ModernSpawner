@@ -915,6 +915,73 @@ public class TriggerStateMachineTests
         }
     }
 
+    [Fact]
+    public void A3_SameMapMoveAcrossAClockBucket_ReregistersAGameTimeGate()
+    {
+        var spawner = Place(3, "game_time_window:0:24");
+        try
+        {
+            var before = TriggerSystem.Instance.GetSet(spawner);
+
+            // Clock.GetTime adds X / 16 minutes, so 1500 (bucket 93) and 1600 (bucket 100) read local
+            // times seven game minutes apart on the same map.
+            spawner.MoveToWorld(new Point3D(1600, 1500, 0), Map.Felucca);
+
+            var after = TriggerSystem.Instance.GetSet(spawner);
+            Assert.NotNull(after);
+            Assert.NotSame(before, after);
+            Assert.Equal(1, spawner.GateCount);
+            Assert.True(spawner.GateOpen);
+            Assert.Empty(spawner.Spawned);
+        }
+        finally
+        {
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void A3_SameMapMoveWithinAClockBucket_KeepsTheRegistration()
+    {
+        var spawner = Place(3, "game_time_window:0:24");
+        try
+        {
+            var before = TriggerSystem.Instance.GetSet(spawner);
+
+            // 1500 / 16 == 1503 / 16: the local clock reads the same, so there is nothing to recompute.
+            spawner.MoveToWorld(new Point3D(1503, 1520, 0), Map.Felucca);
+
+            Assert.Same(before, TriggerSystem.Instance.GetSet(spawner));
+        }
+        finally
+        {
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
+    public void A3_SameMapMove_WithoutAGameTimeGate_KeepsTheRegistration()
+    {
+        var spawner = Place(3, Proximity, OpenWindow);
+        try
+        {
+            var before = TriggerSystem.Instance.GetSet(spawner);
+
+            // Proximity follows the item itself and a wall-clock window reads no position, so a move
+            // re-registers nothing however far it goes.
+            spawner.MoveToWorld(new Point3D(1600, 1500, 0), Map.Felucca);
+
+            Assert.Same(before, TriggerSystem.Instance.GetSet(spawner));
+        }
+        finally
+        {
+            DeleteSpawned(spawner);
+            spawner.Delete();
+        }
+    }
+
     #endregion
 
     #region L1 - world load
@@ -1688,6 +1755,21 @@ public class TriggerStateMachineTests
             // The nested event never ran inside the cycle that raised it: every probe call saw a
             // spawn count one lower than the cycle it belonged to.
             Assert.True(ReentrantProbeRule.NeverNested);
+
+            // The retained slot is retried, not stranded: the capped drain armed the timer, and the
+            // next tick runs the waiting cycle. The probe stops raising events first, so that cycle
+            // queues nothing behind it.
+            Assert.True(spawner.Running);
+            Assert.True(spawner.End <= Core.Now);
+            ReentrantProbeRule.Reset();
+
+            // The ten spawns pushed the entry's own deadline out, and a tick cycle honours it (T5
+            // before T6), so let it elapse before the tick.
+            ModernSpawnerTestServer.AdvanceClock(TimeSpan.FromMinutes(11));
+            spawner.OnTick();
+
+            Assert.Equal(11, spawner.Spawned.Count);
+            Assert.Equal(0, spawner.PendingCycleCount);
         }
         finally
         {
@@ -1716,9 +1798,12 @@ public class TriggerStateMachineTests
             Assert.Equal(11, spawner.Spawned.Count);
             Assert.Equal(1, spawner.PendingCycleCount);
 
-            // ...and that next tick actually comes: the capped drain armed the timer for it rather
-            // than leaving the slot to whatever else might happen to arm the spawner.
+            // ...and that next tick actually comes: the tick that hit the cap re-armed the timer at
+            // the earliest entry deadline, which is when T5 lets the retained slot run. (The event
+            // path has no tick to re-arm it, so there the cap arms it itself; see
+            // Script_ReentrantEvent_IsQueuedAndBoundedByTheRecursionLimit.)
             Assert.True(spawner.Running);
+            Assert.True(spawner.NextSpawn > TimeSpan.Zero);
 
             ExternalTriggerProbeRule.Reset();
 

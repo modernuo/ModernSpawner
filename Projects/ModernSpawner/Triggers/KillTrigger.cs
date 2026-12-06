@@ -115,13 +115,19 @@ public class KillTrigger : TriggerBase
     /// the cooldown either - that is the spawner's gate, applied after this has said the threshold is
     /// reached, so a kill refused for cooldown leaves the threshold reached for the next one.
     /// </remarks>
-    public override bool Evaluate(in TriggerContext context)
-    {
-        if (!CountsKill(in context))
-        {
-            return false;
-        }
+    public override bool Evaluate(in TriggerContext context) => CountsKill(in context) && ReachesThreshold(in context);
 
+    /// <summary>
+    /// The half of <see cref="Evaluate" /> past the filters: whether this kill, already known to pass
+    /// <see cref="CountsKill" />, clears the pack (when <see cref="RequireAllDead" />) and reaches
+    /// <see cref="RequiredKills" />. The kill dispatch checks <see cref="CountsKill" /> before handing
+    /// the kill to the spawner, so the spawner's acceptance path calls this rather than re-running the
+    /// type filter.
+    /// </summary>
+    /// <param name="context">A kill that passed <see cref="CountsKill" />.</param>
+    /// <returns>True when this kill reaches the threshold.</returns>
+    public bool ReachesThreshold(in TriggerContext context)
+    {
         // Check if all dead is required. This is the only part of a kill trigger that needs the
         // spawner, so an unbound trigger fails it rather than failing every kill.
         if (RequireAllDead)
