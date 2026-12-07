@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using ModernUO.Serialization;
+using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Perf;
 using Server.Engines.ModernSpawner.Positioning;
 using Server.Engines.ModernSpawner.Scripting.Language;
@@ -227,6 +228,44 @@ public partial class ModernSpawner : Spawner
     [SerializableField(26, getter: "private", setter: "private")]
     private string _onAfterSpawnScriptEditor;
 
+    /// <summary>
+    /// The name of the attached behaviour, or null. Kept even when no registered behaviour has it, so
+    /// scripts compile against it and a later build that has it attaches again. Set through
+    /// <see cref="TrySetBehavior" />.
+    /// </summary>
+    // Hand-written [SerializableProperty] rather than [SerializableField(getter: "private")] because the
+    // generated property would take this name; the backing field is generated.
+    [SerializableProperty(27)]
+    [SaveFlag(nameof(ShouldSerializeBehaviorName))]
+    [CommandProperty(AccessLevel.GameMaster)]
+    public string BehaviorName
+    {
+        get => _behaviorName;
+        private set
+        {
+            _behaviorName = value;
+            this.MarkDirty();
+        }
+    }
+
+    private bool ShouldSerializeBehaviorName() => _behaviorName != null;
+
+    /// <summary>The attached behaviour's settings text, or null. Set through <see cref="TrySetBehavior" />.</summary>
+    [SerializableProperty(28)]
+    [SaveFlag(nameof(ShouldSerializeBehaviorSettings))]
+    [CommandProperty(AccessLevel.GameMaster)]
+    public string BehaviorSettings
+    {
+        get => _behaviorSettings;
+        private set
+        {
+            _behaviorSettings = value;
+            this.MarkDirty();
+        }
+    }
+
+    private bool ShouldSerializeBehaviorSettings() => _behaviorSettings != null;
+
     // Trigger state flags - set by TriggerSystem when triggers are registered/unregistered
     private bool _hasSpeechTriggers;
     private bool _hasProximityTriggers;
@@ -441,6 +480,54 @@ public partial class ModernSpawner : Spawner
     }
 
     /// <summary>
+    /// Spawns every enabled entry of <paramref name="subgroup"/> up to its max count now, entry by entry in list
+    /// order, stopping early when the spawner is full and moving to the next entry when an attempt fails. Manual,
+    /// like <see cref="SpawnSubgroup"/>: the gate, the queue and per-entry deadlines are ignored and no before- or
+    /// after-spawn script runs, so a spawner whose cycles are vetoed can still be filled by its behaviour.
+    /// </summary>
+    /// <param name="subgroup">The subgroup to fill; 0 or more.</param>
+    /// <returns>How many attempts placed. An action entry holds nothing, so it runs once per free slot.</returns>
+    public int FillSubgroup(int subgroup)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(subgroup);
+
+        Defrag();
+
+        var entries = _spawnEntries;
+        if (entries is not { Count: > 0 })
+        {
+            return 0;
+        }
+
+        var now = Core.Now;
+        var placed = 0;
+
+        // Indexed and re-checked each pass: a spawn script may edit the entry list or delete the spawner.
+        for (var i = 0; i < entries.Count && !Deleted && !IsFull; i++)
+        {
+            var entry = entries[i];
+            if (!IsEligible(entry, subgroup))
+            {
+                continue;
+            }
+
+            // Bounded by the free slots counted up front, so an action entry (which never fills) still ends.
+            var slots = entry.SpawnedMaxCount - entry.Spawned.Count;
+            for (var attempt = 0; attempt < slots && !Deleted && !IsFull && IsEligible(entry, subgroup); attempt++)
+            {
+                if (!SpawnEntry(entry, now))
+                {
+                    break;
+                }
+
+                placed++;
+            }
+        }
+
+        return placed;
+    }
+
+    /// <summary>
     /// The cycle body: before-spawn script, defrag, entry selection per cycle mode, one attempt (or
     /// one per entry in <see cref="SpawnCycleMode.AllEntries"/>), after-spawn script.
     /// </summary>
@@ -574,7 +661,8 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     /// <param name="entry">The entry to spawn from.</param>
     /// <param name="now">The instant this cycle is running at.</param>
-    private void SpawnEntry(ModernSpawnerEntry entry, DateTime now)
+    /// <returns>True when the attempt placed (or, for an action entry, ran).</returns>
+    private bool SpawnEntry(ModernSpawnerEntry entry, DateTime now)
     {
         using var _ = SpawnerMetrics.MeasureSpawnFromEntry();
 
@@ -602,11 +690,12 @@ public partial class ModernSpawner : Spawner
         if (placed)
         {
             entry.NextEligible = now + Utility.RandomMinMax(entry.EffectiveMinDelay, entry.EffectiveMaxDelay);
-            return;
+            return true;
         }
 
         var minDelay = entry.EffectiveMinDelay;
         entry.NextEligible = now + (minDelay < FailureBackoff ? minDelay : FailureBackoff);
+        return false;
     }
 
     /// <summary>
@@ -983,7 +1072,9 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     protected override void OnStarted()
     {
+        var behavior = Behavior;
         ScriptRunner.Run(GetScript(SpawnerScriptHook.Activate), this, null, null, null);
+        InvokeBehavior(behavior, BehaviorCallback.Started);
     }
 
     /// <summary>
@@ -994,7 +1085,9 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     protected override void OnStopped()
     {
+        var behavior = Behavior;
         ScriptRunner.Run(GetScript(SpawnerScriptHook.Deactivate), this, null, null, null);
+        InvokeBehavior(behavior, BehaviorCallback.Stopped);
     }
 
     /// <inheritdoc />
@@ -1072,19 +1165,31 @@ public partial class ModernSpawner : Spawner
             Loot.LootTemplateRegistry.ApplyTemplate(modern.LootTemplate, spawnedMobile);
         }
 
+        var behavior = Behavior;
         ScriptRunner.Run(modern.GetScript(EntryScriptHook.Spawn), this, modern, spawned, _cycleTriggeringMobile);
+        InvokeBehavior(behavior, BehaviorCallback.Spawned, modern, spawned);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The entry's death script runs first, then the behaviour's <see cref="SpawnerBehavior.OnSpawnedDeath" />, then
+    /// <see cref="SpawnedDeath" />.
+    /// </remarks>
     protected override void OnSpawnedDeath(SpawnerEntry entry, ISpawnable spawned, Mobile killer)
     {
+        var behavior = Behavior;
+
         // Notify the trigger system for kill triggers
         TriggerSystem.Instance.OnEntityKilled(this, spawned, killer);
 
-        if (entry is ModernSpawnerEntry modern)
+        if (entry is not ModernSpawnerEntry modern)
         {
-            ScriptRunner.Run(modern.GetScript(EntryScriptHook.Death), this, modern, spawned, killer);
+            return;
         }
+
+        ScriptRunner.Run(modern.GetScript(EntryScriptHook.Death), this, modern, spawned, killer);
+        InvokeBehavior(behavior, BehaviorCallback.SpawnedDeath, modern, spawned, killer);
+        RaiseSpawnedDeath(modern, spawned, killer);
     }
 
     public override Point3D GetSpawnPosition(ISpawnable spawned, Map map)
@@ -1341,8 +1446,10 @@ public partial class ModernSpawner : Spawner
             return;
         }
 
-        // The script fields have private accessors, so the reflection dupe does not reach them.
+        // The script and behaviour fields have private accessors, so the reflection dupe does not reach
+        // them. The copy attaches its own behaviour instance, which subscribes on the copy only.
         copy.CopyScriptsFrom(this);
+        copy.SetBehaviorFromImport(_behaviorName, _behaviorSettings);
 
         var definitions = _triggerDefs;
         if (definitions != null)
@@ -1379,6 +1486,9 @@ public partial class ModernSpawner : Spawner
             // DeactivateTriggers is a no-op when nothing is registered, so no flag check: the flag can
             // be cleared after registration and must not leave a stale entry behind.
             TriggerSystem.Instance.DeactivateTriggers(this);
+
+            // A deleted spawner's behaviour gets OnDeleted in place of OnDetached.
+            DetachBehavior(BehaviorCallback.Deleted);
         }
     }
 

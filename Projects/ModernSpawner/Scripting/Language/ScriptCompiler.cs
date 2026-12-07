@@ -76,7 +76,7 @@ public static class ScriptCompiler
             var condition = parser.ParseCondition();
             if (errors.Count == 0)
             {
-                Binder.Bind(condition, kind, errors);
+                Binder.Bind(condition, kind, behaviorName, errors);
             }
 
             return errors.Count > 0
@@ -87,7 +87,7 @@ public static class ScriptCompiler
         var body = parser.ParseScript();
         if (errors.Count == 0)
         {
-            Binder.Bind(body, kind, errors);
+            Binder.Bind(body, kind, behaviorName, errors);
         }
 
         return errors.Count > 0

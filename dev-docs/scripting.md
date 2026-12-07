@@ -3,8 +3,8 @@
 How staff write scripts for ModernSpawner: where they go, the language, what a script can see and do, and
 what happens when one fails. This is the author's guide; the design behind it is `architecture/script-language.md`.
 
-Scripting is Tier 1 of the D4 design and is built. C# behaviours for anything that reaches beyond one
-spawner (Tier 2) are still to come and are marked **planned** where they appear.
+Scripting is Tier 1 of the D4 design. Anything that reaches beyond one spawner is Tier 2: a C# behaviour
+attached to the spawner, which adds its own functions to that spawner's scripts (§11).
 
 ## 1. Where scripts run
 
@@ -270,7 +270,7 @@ matched ignoring case.
 
 Actions change the world, so conditions may not call them. Every action is local: it acts on this spawner,
 its spawns, `trigMob`, or an object the script already holds. Nothing reaches another spawner by name
-(that is Tier 2, **planned**).
+(that is Tier 2, §11).
 
 **Spawner**
 
@@ -361,6 +361,7 @@ Access levels are shard settings in ModernUO's server configuration:
 | `modernSpawner.access.importExport` | Developer | who may use the import and export commands and gumps (`ImportModernSpawners`, `ImportXmlSpawners`, `ExportModernSpawner`) |
 | `modernSpawner.access.editScripts` | GameMaster | who may save a script or condition |
 | `modernSpawner.access.scriptLevel` | GameMaster | what scripts may read, write and create (§5.2) |
+| `modernSpawner.access.attachBehavior` | GameMaster | who may attach, change or remove a spawner's behaviour (§11) |
 | `modernSpawner.audit.logAllActions` | false | log every action, not only those touching players |
 | `modernSpawner.audit.broadcastFailures` | true | send script failures to online staff at or above `open` (§7) |
 
@@ -406,5 +407,72 @@ are listed as approximations.
 These have no Tier-1 equivalent and are not imported (the spawner is stopped): `SPAWN` and `DESPAWN` with a
 spawner name, `ACTIVATE` and `DEACTIVATE` of another spawner, `SETONMOB`, `GETONSPAWN`/`SETONSPAWN`, teleporting
 to a named spawner, `GUMP`, `WAIT`/`WAITUNTIL`, `COMMAND`, item-special types such as `ARMOR` and `LOOTPACK`,
-and the positioning prefixes (`#XY`, `#WET` and the rest). Cross-spawner work belongs to Tier 2 behaviours, which will reach other
+and the positioning prefixes (`#XY`, `#WET` and the rest). Cross-spawner work belongs to Tier 2 behaviours (§11), which reach other
 spawners through saved references rather than names. The full mapping is in `xmlspawner-migration.md`.
+
+## 11. Behaviours
+
+A behaviour is a piece of C#, written by a developer, that a spawner can run alongside its scripts. Scripts stay
+small and local; a behaviour carries what they cannot: a whole encounter, or anything that involves other
+spawners. Staff do not write behaviours. They attach one and configure it.
+
+### 11.1 Attaching one
+
+On the settings gump's Behavior tab, the **Behaviour** section has three parts:
+
+- **Behaviour name**: the behaviour to attach, for example `KillWaveGauntlet`. Case does not matter. Leave it
+  empty to remove the behaviour.
+- Below it, the behaviour's one-line summary. `(missing)` means the spawner names a behaviour this shard does not
+  have (an import from another shard, or one since removed). The spawner keeps the name and runs without it.
+  `(not attached: settings refused, see log)` means the behaviour is there but refused the stored settings (an
+  import with settings it does not accept); fix the settings and save.
+- **Settings**: `Name Value` pairs in the same syntax as entry properties, for example
+  `waves 3 waveDelay 10 bosses 0x4000A1B2,0x4000A1B3`. At most 512 characters; settings longer than the
+  gump's 239-character field arrive only by import and show read-only.
+
+Saving checks the name and asks the behaviour to check its settings. If either is refused, nothing changes, the
+reason is shown, and the gump comes back with your text in place. Attaching or changing a behaviour needs
+`modernSpawner.access.attachBehavior` and is written to the audit log.
+
+A behaviour does not remember where it was across a server restart. When the shard comes back up, or when you
+attach or change one, it starts from the beginning.
+
+### 11.2 Behaviour functions in scripts
+
+A behaviour can add functions to the scripts of the spawner it is attached to. They work like the built-ins in
+§6, and only on that spawner. Conditions may call only the ones that change nothing. If you remove or change the
+behaviour, a script that calls one of its functions stops compiling and shows the error until you fix it or put
+the behaviour back. Trigger `when:` conditions cannot call behaviour functions yet.
+
+### 11.3 The kill-wave gauntlet
+
+`KillWaveGauntlet` ships as the sample. Waves are the spawner's own subgroups 1 to N. Each wave spawns whole,
+and the next one starts after the last creature of the current wave dies. Then a chain of boss spawners runs in
+order, each one spawned once and cleared by killing what it spawned. Then a cooldown runs before the gauntlet
+can start again.
+
+To set one up:
+
+1. Put the wave creatures on the controller spawner in subgroups 1 to N, and give it a trigger (usually
+   proximity).
+2. Set its before-spawn script to `cancel()`, so its own timer and trigger spawn nothing; the trigger only
+   starts the gauntlet.
+3. Make each boss an ordinary spawner, and stop it.
+4. Attach `KillWaveGauntlet` to the controller with settings such as `waves 3 waveDelay 10 bosses
+   0x4000A1B2,0x4000A1B3 cooldown 600`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `waves` | required, 1–20 | how many subgroups are waves |
+| `waveDelay` | 5 seconds | pause after a wave is cleared, before the next wave or the first boss |
+| `bosses` | none, at most 10 | the boss spawners' serials, run in order |
+| `cooldown` | 300 seconds | wait after the last stage before a new run may start |
+
+Boss serials are shard-local. Exported settings carry them as they are, so after an import onto another shard,
+or after the boss spawners are re-created, enter the serials again: a serial may now name a different spawner.
+When the gauntlet attaches it logs each boss it resolved, with its location, so you can check them.
+
+Its scripts can call `startGauntlet()` (starts a run if it is idle and returns whether it did),
+`gauntletWave()` (the current wave, or 0 outside the waves) and `gauntletStage()` (`"idle"`, `"wave"`,
+`"boss"` or `"cooldown"`). A boss spawner that has been deleted, or a stage whose creatures staff removed, is
+skipped within about ten seconds.

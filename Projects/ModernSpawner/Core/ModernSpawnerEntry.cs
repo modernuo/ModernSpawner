@@ -212,15 +212,20 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     /// source. A hook with no source gives the empty script; one that does not compile gives an invalid script,
     /// which never runs.
     /// </summary>
-    public CompiledScript GetScript(EntryScriptHook hook) =>
-        hook switch
+    public CompiledScript GetScript(EntryScriptHook hook)
+    {
+        var spawner = Parent as ModernSpawner;
+        var behaviorName = spawner?.ScriptBehaviorName;
+
+        return hook switch
         {
-            EntryScriptHook.Spawn => _spawnSlot.Get(_onSpawnScript, ScriptKind.EntrySpawn, Parent as ModernSpawner),
-            EntryScriptHook.Death => _deathSlot.Get(_onDespawnScript, ScriptKind.EntryDeath, Parent as ModernSpawner),
+            EntryScriptHook.Spawn => _spawnSlot.Get(_onSpawnScript, ScriptKind.EntrySpawn, behaviorName, spawner),
+            EntryScriptHook.Death => _deathSlot.Get(_onDespawnScript, ScriptKind.EntryDeath, behaviorName, spawner),
             EntryScriptHook.Condition =>
-                _conditionSlot.Get(_conditionScript, ScriptKind.EntryCondition, Parent as ModernSpawner),
+                _conditionSlot.Get(_conditionScript, ScriptKind.EntryCondition, behaviorName, spawner),
             _ => throw new ArgumentOutOfRangeException(nameof(hook))
         };
+    }
 
     /// <summary>
     /// Saves a hook's script for <paramref name="editor" />. Refuses an editor below
@@ -241,7 +246,7 @@ public partial class ModernSpawnerEntry : SpawnerEntry
         }
 
         source = ScriptEditing.Normalize(source);
-        var compiled = ScriptCompiler.Compile(source, KindOf(hook));
+        var compiled = ScriptCompiler.Compile(source, KindOf(hook), (Parent as ModernSpawner)?.ScriptBehaviorName);
         if (!compiled.IsValid)
         {
             errors = compiled.Errors;

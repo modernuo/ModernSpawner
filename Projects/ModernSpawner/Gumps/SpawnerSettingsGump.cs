@@ -1,6 +1,8 @@
 using System;
+using Server.Engines.ModernSpawner.Behaviors;
 using Server.Gumps;
 using Server.Network;
+using Server.Text;
 
 namespace Server.Engines.ModernSpawner;
 
@@ -14,7 +16,7 @@ public class SpawnerSettingsGump : DynamicGump
 
     // Layout constants
     private const int Width = 400;
-    private const int Height = 430;
+    private const int Height = 540;
     private const int TabY = 35;
     private const int ContentY = TabY + 35;
     private const int LabelX = 20;
@@ -30,6 +32,10 @@ public class SpawnerSettingsGump : DynamicGump
     private const int TextId_MaxZDelta = 5;
     private const int TextId_Team = 6;
     private const int TextId_Notes = 7;
+    internal const int TextId_BehaviorName = 8;
+    internal const int TextId_BehaviorSettings = 9;
+
+    private const string BehaviorSettingsReadOnlyNote = "(over 239 characters - edit via import)";
 
     // Button IDs
     private const int ButtonId_Save = 1;
@@ -46,14 +52,32 @@ public class SpawnerSettingsGump : DynamicGump
     public override bool Singleton => true;
 
     private readonly bool _openOnBehavior;
+    private readonly string _pendingBehaviorName;
+    private readonly string _pendingBehaviorSettings;
     private bool _canImportExport;
+
+    // Whether the settings field was drawn as an entry; one over the client's limit is read-only.
+    private bool _behaviorSettingsEditable;
+
+    // A refused behaviour edit, carried into the re-sent gump so the typed text is not lost.
+    private string _refusedBehaviorName;
+    private string _refusedBehaviorSettings;
 
     /// <param name="spawner">The spawner to edit.</param>
     /// <param name="openOnBehavior">Open on the Behavior tab, so a toggle there re-opens where it was pressed.</param>
-    public SpawnerSettingsGump(ModernSpawner spawner, bool openOnBehavior = false) : base(50, 50)
+    /// <param name="pendingBehaviorName">Text to show in the behaviour name field instead of the stored name.</param>
+    /// <param name="pendingBehaviorSettings">Text to show in the settings field instead of the stored settings.</param>
+    public SpawnerSettingsGump(
+        ModernSpawner spawner,
+        bool openOnBehavior = false,
+        string pendingBehaviorName = null,
+        string pendingBehaviorSettings = null
+    ) : base(50, 50)
     {
         _spawner = spawner;
         _openOnBehavior = openOnBehavior;
+        _pendingBehaviorName = pendingBehaviorName;
+        _pendingBehaviorSettings = pendingBehaviorSettings;
     }
 
     /// <summary>
@@ -252,6 +276,8 @@ public class SpawnerSettingsGump : DynamicGump
         builder.AddTextEntry(InputX + 4, y - 1, 53, 20, 0, TextId_Team, $"{_spawner.Team}");
         y += RowHeight + 5;
 
+        y = BuildBehaviorSection(ref builder, y);
+
         // --- Notes Section ---
         builder.AddHtml(LabelX, y, 200, 20, "Notes", "#00BFFF");
         y += RowHeight;
@@ -282,6 +308,100 @@ public class SpawnerSettingsGump : DynamicGump
         }
     }
 
+    /// <summary>
+    /// The attached behaviour: its name, the registered summary (or why there is none), and its settings. Settings
+    /// longer than a client text entry holds can only arrive by import; they show read-only so a save cannot cut
+    /// them.
+    /// </summary>
+    private int BuildBehaviorSection(ref DynamicGumpBuilder builder, int y)
+    {
+        builder.AddHtml(LabelX, y, 200, 20, "Behaviour", "#00BFFF");
+        y += RowHeight;
+
+        var name = _pendingBehaviorName ?? _spawner.BehaviorName ?? "";
+        var settings = _pendingBehaviorSettings ?? _spawner.BehaviorSettings ?? "";
+        _behaviorSettingsEditable = settings.Length <= ScriptGumpSave.MaxFieldLength;
+
+        builder.AddLabel(LabelX, y, 0x384, "Behaviour name:");
+        builder.AddImageTiled(InputX, y - 2, 160, 22, 0xA40);
+        builder.AddImageTiled(InputX + 1, y - 1, 158, 20, 0xBBC);
+        builder.AddTextEntryLimited(InputX + 4, y - 1, 153, 20, 0, TextId_BehaviorName, name, 64);
+        y += RowHeight;
+
+        if (_spawner.Behavior != null && SpawnerBehaviors.TryGet(_spawner.BehaviorName, out var info))
+        {
+            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, info.Summary.FixHtml(), "#A0A0A0");
+        }
+        else if (_spawner.BehaviorName != null && SpawnerBehaviors.TryGet(_spawner.BehaviorName, out _))
+        {
+            builder.AddHtml(
+                LabelX, y, Width - LabelX * 2, 20, "(not attached: settings refused, see log)", "#FF4040"
+            );
+        }
+        else if (_spawner.BehaviorName != null)
+        {
+            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, "(missing)", "#FF4040");
+        }
+        else
+        {
+            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, "(none)", "#A0A0A0");
+        }
+
+        y += RowHeight;
+
+        builder.AddLabel(LabelX, y, 0x384, "Settings:");
+        builder.AddImageTiled(InputX - 60, y - 2, Width - InputX + 40, 22, 0xA40);
+        builder.AddImageTiled(InputX - 59, y - 1, Width - InputX + 38, 20, 0xBBC);
+        if (_behaviorSettingsEditable)
+        {
+            builder.AddTextEntryLimited(
+                InputX - 56, y - 1, Width - InputX + 33, 20, 0, TextId_BehaviorSettings, settings,
+                ScriptGumpSave.MaxFieldLength
+            );
+        }
+        else
+        {
+            builder.AddHtml(
+                InputX - 56, y, Width - InputX + 33, 20, $"{settings[..24].FixHtml()}... {BehaviorSettingsReadOnlyNote}",
+                "#A0A0A0"
+            );
+        }
+
+        return y + RowHeight + 5;
+    }
+
+    /// <summary>
+    /// Applies the behaviour fields when the editor changed either one. A refused change is reported and kept for the
+    /// re-sent gump.
+    /// </summary>
+    /// <returns>False when the change was refused.</returns>
+    private bool SaveBehavior(Mobile from, RelayInfo info)
+    {
+        var name = info.GetTextEntry(TextId_BehaviorName)?.Trim();
+
+        // Judged against what is stored, not what was drawn: re-saving refused text tries it again, and typing the
+        // stored values back changes nothing. A read-only settings field keeps the stored settings.
+        var storedName = _spawner.BehaviorName?.Trim() ?? "";
+        var storedSettings = _spawner.BehaviorSettings?.Trim() ?? "";
+        var settings = _behaviorSettingsEditable ? info.GetTextEntry(TextId_BehaviorSettings)?.Trim() : storedSettings;
+
+        if (name == null || settings == null
+            || string.Equals(name, storedName, StringComparison.OrdinalIgnoreCase) && settings == storedSettings)
+        {
+            return true;
+        }
+
+        if (_spawner.TrySetBehavior(name, settings, from, out var error))
+        {
+            return true;
+        }
+
+        from.SendMessage(0x22, $"Behaviour not changed: {error}");
+        _refusedBehaviorName = name;
+        _refusedBehaviorSettings = settings;
+        return false;
+    }
+
     public override void OnResponse(NetState state, in RelayInfo info)
     {
         if (!ModernSpawnerAccess.CanOpen(state.Mobile))
@@ -303,47 +423,51 @@ public class SpawnerSettingsGump : DynamicGump
                 return;
 
             case ButtonId_Save:
-                SaveSettings(info);
-                from.SendMessage("Spawner settings saved.");
-                return;
+                if (SaveSettings(from, info))
+                {
+                    from.SendMessage("Spawner settings saved.");
+                    return;
+                }
+
+                break;
 
             // A toggle applies at once and re-sends the gump; the text fields are applied with it,
             // otherwise the re-sent gump would show their old values and discard what was typed.
             case ButtonId_ToggleRunning:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 _spawner.Running = !_spawner.Running;
                 break;
 
             case ButtonId_ToggleSmartPos:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 _spawner.UseSmartPositioning = !_spawner.UseSmartPositioning;
                 openOnBehavior = true;
                 break;
 
             case ButtonId_ToggleReturnIdle:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 _spawner.ReturnToSpawnOnIdle = !_spawner.ReturnToSpawnOnIdle;
                 openOnBehavior = true;
                 break;
 
             case ButtonId_ToggleGroup:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 _spawner.Group = !_spawner.Group;
                 break;
 
             case ButtonId_ToggleReturnDeactivate:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 _spawner.ReturnOnDeactivate = !_spawner.ReturnOnDeactivate;
                 openOnBehavior = true;
                 break;
 
             case ButtonId_Triggers:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 from.SendGump(new TriggerConfigGump(_spawner));
                 return;
 
             case ButtonId_Scripts:
-                SaveSettings(info);
+                SaveSettings(from, info);
                 from.SendGump(new ScriptsConfigGump(_spawner));
                 return;
 
@@ -354,16 +478,25 @@ public class SpawnerSettingsGump : DynamicGump
                     break;
                 }
 
-                SaveSettings(info);
+                SaveSettings(from, info);
                 from.SendGump(new SpawnerExportGump(_spawner));
                 return;
         }
 
-        // Re-send the gump to show updated toggle states
-        from.SendGump(new SpawnerSettingsGump(_spawner, openOnBehavior));
+        // Re-send the gump to show updated toggle states, and a refused behaviour edit where it was typed.
+        var refused = _refusedBehaviorName != null;
+        from.SendGump(
+            new SpawnerSettingsGump(
+                _spawner,
+                openOnBehavior || refused,
+                _refusedBehaviorName,
+                _refusedBehaviorSettings
+            )
+        );
     }
 
-    private void SaveSettings(RelayInfo info)
+    /// <returns>False when the behaviour edit was refused; every other field is still applied.</returns>
+    private bool SaveSettings(Mobile from, RelayInfo info)
     {
         // Name
         var nameEntry = info.GetTextEntry(TextId_Name);
@@ -422,5 +555,7 @@ public class SpawnerSettingsGump : DynamicGump
             var notes = notesEntry.Trim();
             _spawner.Notes = string.IsNullOrEmpty(notes) ? null : notes;
         }
+
+        return SaveBehavior(from, info);
     }
 }
