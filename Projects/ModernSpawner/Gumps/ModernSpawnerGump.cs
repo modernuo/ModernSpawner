@@ -359,10 +359,7 @@ public class ModernSpawnerGump : DynamicGump
                     ScriptGumpSave.SaveEntry(entry, EntryScriptHook.Spawn, "OnSpawn", onSpawnEntry, from, report);
                 }
 
-                if (posRuleEntry != null)
-                {
-                    entry.PositioningRule = posRuleEntry.Trim();
-                }
+                ScriptGumpSave.SavePositioningRule(entry, posRuleEntry, from, report);
 
                 if (groupEntry != null)
                 {

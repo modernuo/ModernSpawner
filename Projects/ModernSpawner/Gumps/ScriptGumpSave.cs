@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Server.Engines.ModernSpawner.Positioning;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Gumps;
 using Server.Text;
@@ -339,6 +340,40 @@ internal static class ScriptGumpSave
         var normalStored = NormalizeLines(stored);
         source = NormalizeLines(text);
         return source == normalStored || source.AsSpan().Trim().SequenceEqual(normalStored.AsSpan().Trim());
+    }
+
+    /// <summary>
+    /// Saves an entry's positioning rule field: blank clears the rule, text the rule registry cannot parse is not
+    /// stored and is reported, and text equal to the stored rule is left alone so an imported rule that does not parse
+    /// survives an unrelated save. Returns false when the text was refused.
+    /// </summary>
+    public static bool SavePositioningRule(ModernSpawnerEntry entry, string text, Mobile from, Action<string> report = null)
+    {
+        if (text == null)
+        {
+            return true;
+        }
+
+        var rule = text.Trim();
+        if (rule.Length == 0)
+        {
+            entry.PositioningRule = null;
+            return true;
+        }
+
+        if (rule == entry.PositioningRule)
+        {
+            return true;
+        }
+
+        if (!PositioningRules.TryParse(rule, out _, out var error))
+        {
+            Report(from, $"Positioning rule not saved: {error}", report);
+            return false;
+        }
+
+        entry.PositioningRule = rule;
+        return true;
     }
 
     private static void Report(Mobile from, string message, Action<string> report)

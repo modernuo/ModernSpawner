@@ -32,7 +32,7 @@ public class SpawnerEntryWizardGump : DynamicGump
     private const int TextId_Probability = 2;
     private const int TextId_Properties = 3;
     private const int TextId_Parameters = 4;
-    private const int TextId_PositioningRule = 7;
+    internal const int TextId_PositioningRule = 7;
     private const int TextId_SpawnGroup = 8;
     private const int TextId_MinDelayMins = 9;
     private const int TextId_MaxDelayMins = 10;
@@ -406,13 +406,7 @@ public class SpawnerEntryWizardGump : DynamicGump
         saved &= SaveScript(info, from, EntryScriptHook.Spawn, "OnSpawn", OnSpawnFirstTextId, refused, report);
         saved &= SaveScript(info, from, EntryScriptHook.Death, "OnDespawn", OnDespawnFirstTextId, refused, report);
 
-        // Positioning Rule
-        var posRuleEntry = info.GetTextEntry(TextId_PositioningRule);
-        if (posRuleEntry != null)
-        {
-            var rule = posRuleEntry.Trim();
-            _entry.PositioningRule = string.IsNullOrEmpty(rule) ? null : rule;
-        }
+        ScriptGumpSave.SavePositioningRule(_entry, info.GetTextEntry(TextId_PositioningRule), from, report);
 
         // Spawn Group
         var groupEntry = info.GetTextEntry(TextId_SpawnGroup);

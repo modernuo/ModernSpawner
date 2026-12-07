@@ -144,6 +144,9 @@ public partial class ModernSpawner
                 entry.SetScriptFromImport(EntryScriptHook.Spawn, entry.OnSpawnScript, entry.OnSpawnScriptEditor);
                 entry.SetScriptFromImport(EntryScriptHook.Death, entry.OnDespawnScript, entry.OnDeathScriptEditor);
                 entry.SetScriptFromImport(EntryScriptHook.Condition, entry.ConditionScript, entry.ConditionScriptEditor);
+
+                // Parsed now so a rule that does not parse is logged at import, not at the first spawn.
+                entry.GetPositioningRule();
             }
         }
 
