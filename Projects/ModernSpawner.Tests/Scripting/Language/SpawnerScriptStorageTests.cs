@@ -474,7 +474,7 @@ public sealed class SpawnerScriptStorageTests : IDisposable
 
         var relative = $"import-audit-{Guid.NewGuid():N}.json";
         var path = Path.Combine(Core.BaseDirectory, relative);
-        SpawnerJsonExporter.ToFile([source], path);
+        File.WriteAllText(path, SpawnerJsonSerializer.SerializeCompact(new List<SpawnerDto> { source.ToDto() }));
         try
         {
             var before = new HashSet<Item>(World.Items.Values);

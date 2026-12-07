@@ -27,7 +27,9 @@ public static class ModernSpawnerCommands
 
     [Usage("ImportModernSpawners <file pattern>")]
     [Aliases("ImportModernSpawner")]
-    [Description("Imports ModernSpawner JSON files. Supports glob patterns (e.g., Data/Spawns/**/*.json).")]
+    [Description(
+        "Imports spawner files written by [ExportModernSpawner or [ExportSpawners, as new spawners. Supports glob patterns (e.g., Data/Spawns/**/*.json)."
+    )]
     internal static void ImportModernSpawners_OnCommand(CommandEventArgs e)
     {
         if (e.Arguments.Length == 0)
@@ -54,30 +56,29 @@ public static class ModernSpawnerCommands
         {
             e.Mobile.SendMessage($"Importing {file.Name}...");
 
-            var fileImported = 0;
-            try
+            if (!SpawnerDtoFiles.TryRead(file.FullName, out var dtos, out var error))
             {
-                var spawners = SpawnerJsonImporter.FromArrayFile(file.FullName);
-                foreach (var data in spawners)
-                {
-                    try
-                    {
-                        var spawner = SpawnerJsonImporter.CreateSpawner(data);
-                        spawner.Respawn();
-                        totalImported++;
-                        fileImported++;
-                    }
-                    catch (Exception ex)
-                    {
-                        totalFailed++;
-                        Logger.Error(ex, "Failed to import spawner {Name}", data.Name);
-                    }
-                }
+                e.Mobile.SendMessage($"Error reading {file.Name}: {error}");
+                Logger.Warning("Failed to read spawner file {File}: {Error}", file.FullName, error);
+                continue;
             }
-            catch (Exception ex)
+
+            // Every DTO kind builds its own spawner type, as [ImportSpawners does; ToSpawner places it.
+            var fileImported = 0;
+            foreach (var dto in dtos)
             {
-                e.Mobile.SendMessage($"Error reading {file.Name}: {ex.Message}");
-                Logger.Error(ex, "Failed to read file {File}", file.FullName);
+                try
+                {
+                    var spawner = dto.ToSpawner();
+                    spawner.Respawn();
+                    totalImported++;
+                    fileImported++;
+                }
+                catch (Exception ex)
+                {
+                    totalFailed++;
+                    Logger.Error(ex, "Failed to import spawner {Name}", dto.Name);
+                }
             }
 
             SpawnerAudit.ImportRan(e.Mobile, file.FullName, fileImported);
@@ -192,7 +193,7 @@ public static class ModernSpawnerCommands
     }
 
     [Usage("ExportModernSpawner <filename>")]
-    [Description("Exports the targeted ModernSpawner to a JSON file.")]
+    [Description("Exports the targeted ModernSpawner to a spawner file in Exports/Spawners, readable by [ImportSpawners.")]
     private static void ExportModernSpawner_OnCommand(CommandEventArgs e)
     {
         if (e.Arguments.Length == 0)
@@ -202,8 +203,10 @@ public static class ModernSpawnerCommands
         }
 
         e.Mobile.SendMessage("Target the ModernSpawner to export.");
-        e.Mobile.Target = new ExportSpawnerTarget(e.Arguments[0]);
+        e.Mobile.Target = CreateExportTarget(e.Arguments[0]);
     }
+
+    internal static Server.Targeting.Target CreateExportTarget(string fileName) => new ExportSpawnerTarget(fileName);
 
     private static List<FileInfo> FindFiles(string pattern)
     {
@@ -254,20 +257,12 @@ public static class ModernSpawnerCommands
 
             try
             {
-                var dir = Path.Combine(Core.BaseDirectory, "Exports");
-                if (!Directory.Exists(dir))
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                var filePath = Path.Combine(dir, _filename);
-                if (!filePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                {
-                    filePath += ".json";
-                }
-
-                SpawnerJsonExporter.ToFile(spawner, filePath);
+                var filePath = SpawnerDtoFiles.Write([spawner], _filename);
                 from.SendMessage($"Exported to {filePath}");
+            }
+            catch (ArgumentException ex)
+            {
+                from.SendMessage($"Export refused: {ex.Message}");
             }
             catch (Exception ex)
             {
