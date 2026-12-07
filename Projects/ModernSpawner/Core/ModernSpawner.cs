@@ -1090,6 +1090,20 @@ public partial class ModernSpawner : Spawner
         InvokeBehavior(behavior, BehaviorCallback.Stopped);
     }
 
+    // Where row_fill and column_fill are in their grids. Runtime state, not saved: a restart or a reset starts
+    // the grid over.
+    private int _rowFillIndex;
+    private int _columnFillIndex;
+
+    /// <summary>The next grid cell for a fill rule on this spawner; the fill rule wraps it to its grid.</summary>
+    internal int NextFillIndex(FillAxis axis)
+    {
+        ref var index = ref axis == FillAxis.Row ? ref _rowFillIndex : ref _columnFillIndex;
+        var current = index;
+        index = current == int.MaxValue ? 0 : current + 1;
+        return current;
+    }
+
     /// <inheritdoc />
     protected override Point3D GetSpawnPosition(SpawnerEntry entry, ISpawnable spawned, Map map)
     {
@@ -1100,17 +1114,12 @@ public partial class ModernSpawner : Spawner
 
         if (entry is ModernSpawnerEntry modern)
         {
-            if (!string.IsNullOrEmpty(modern.PositioningRule))
+            if (!string.IsNullOrEmpty(modern.PositioningRule) &&
+                PositioningRules.TryParse(modern.PositioningRule, out var rule, out _))
             {
-                var posContext = new PositioningContext(this, spawned, map, modern)
-                {
-                    MaxZDelta = _maxZDelta,
-                    // The cycle in flight owns the triggering mobile, resolved from the queued slot
-                    // when the drain happened long after the event; player_relative reads it here.
-                    TriggeringMobile = _cycleTriggeringMobile
-                };
-
-                var position = PositioningRules.GetPosition(modern.PositioningRule, posContext);
+                // The cycle in flight owns the triggering mobile, resolved from the queued slot when the drain
+                // happened long after the event; player_relative reads it here.
+                var position = rule.GetPosition(new PositioningContext(this, modern, spawned, map, _cycleTriggeringMobile));
                 if (position != Point3D.Zero)
                 {
                     return position;
