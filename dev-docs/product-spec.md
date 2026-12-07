@@ -142,7 +142,7 @@ Players never interact with it directly; they experience its output.
 | ModernUO DTO (`[ExportSpawners`/`[ImportSpawners`) | Done: round-trip tests cover entries, scripts, triggers and cycle state | Canonical, lossless (**D5**) |
 | Own JSON (`modernspawner/v1/spawner.json`) | Done (Removed): the commands and gumps read and write the DTO; an old file is refused with a "re-export" message | Removed |
 | YAML script format | Done (Removed): scripts are strings in the DTO | Removed; scripts are strings in the DTO |
-| Entry `Properties` syntax | Partial: entries use ModernUO's `Properties`; the property builder still emits the `/`-separated syntax with `{min-max}` ranges | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
+| Entry `Properties` syntax | Done: entries use ModernUO's `Name Value` pairs everywhere; the property builder writes fixed rows to `Properties` and random ranges as `target.X = random(a, b)` lines at the top of the OnSpawn script | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
 | Export/import gump | Done: writes and reads the DTO under `Core.BaseDirectory/Exports/Spawners`, rejecting rooted, `..` and subfolder names; import applies a one-ModernSpawner file onto the open spawner | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
 
 ### 5.7 XmlSpawner migration
@@ -165,7 +165,7 @@ types are not translated. There is no offline conversion to DTO JSON yet.
 | Trigger editor | Partial: builds trigger objects; can add only proximity and the two time windows | Builds trigger objects; offers all trigger types |
 | Script fields | Partial: six-line editable fields (239 characters per line) with a compile status line; sources over that stay read-only; no D7 path yet | Show read-only preview + compile status; edit via **D7** path |
 | Condition builder | Not started: still exists and opens from the scripts and entry gumps | Removed until the external editor exists |
-| Property builder | Not started: emits the legacy syntax | Emits the canonical `Properties` syntax |
+| Property builder | Done: reads and writes `Name Value` pairs; random rows become OnSpawn range lines, which it reads back and replaces while keeping every other line; a refused script or an invalid row applies nothing | Emits the canonical `Properties` syntax |
 | Access level | Done: open and every gump response at GameMaster, import/export at Developer, perf commands at Developer (settings `modernSpawner.access.open` / `importExport`) | GameMaster for open/edit; Developer for import/export/perf (**D8**) |
 
 ## 6. Distribution
@@ -218,7 +218,7 @@ stated conditions.
 | **D4** | Script language | Retire ModernSpawner's current `SET/Hits/100` command syntax (a copy of XmlSpawner's style, not XmlSpawner itself); add statements and actions on top of the existing, tested expression engine rather than writing a new engine | **Ruled and implemented (Tier 1)** |
 | **D4** Tier 2 | Behaviours | A C# `SpawnerBehavior` seam for cross-spawner actions and encounter logic that scripts deliberately cannot express; built: attach by name with `Name Value` settings, callbacks after the matching Tier-1 hook, compile-time bound script functions, the `SpawnedDeath` event for cross-spawner encounters, and the `KillWaveGauntlet` sample (`architecture/script-language.md` §9) | **Ruled and implemented** |
 | **D5** | Canonical export format | ModernUO `SpawnerDto`; own JSON and YAML removed; generalise upstream where needed | **Ruled and implemented** |
-| **D6** | Entry `Properties` syntax | ModernUO's `Name Value` pairs; ranges/expressions live in entry scripts | **Ruled** |
+| **D6** | Entry `Properties` syntax | ModernUO's `Name Value` pairs; ranges/expressions live in entry scripts | **Ruled and implemented** |
 | **D7** | Long-script authoring | External staff tool with an authenticated channel to the server (offline authoring alone is insufficient: staff have no box access). A structured, non-free-text gump representation of the expression language is a second option to explore. Gumps show read-only previews meanwhile | **Ruled** (direction); design pending |
 | **D8** | Gump access level | GameMaster | Open (default assumed) |
 | **D9** | XmlSpawner migration scope | Offline `.xml` → DTO JSON with report; lossless translation only; unreproducible encounter logic imports **stopped** with a report line | Open (default assumed). The stopped rule is built into the in-game importer; the offline DTO converter is not |

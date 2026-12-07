@@ -20,6 +20,8 @@ an opt-in, zero-alloc counter set with seven `[ModernSpawnerPerf*` commands.
   never rewrites it. The D7 long-script path is still open.
 - `[ModernSpawner` command (open by target, create at location, list nearby) and a context menu entry.
 - Condition builder removed.
+- `PropertyBuilderGump` edits an entry's fixed `Name Value` properties and its OnSpawn `target.X = random(a, b)`
+  lines (`Gumps/PropertyBuilderText`); a merge that would pass the six-line field is refused.
 
 ## 3. Testing architecture
 

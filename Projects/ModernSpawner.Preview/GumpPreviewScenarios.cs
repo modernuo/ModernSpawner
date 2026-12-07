@@ -124,9 +124,10 @@ public static class GumpPreviewScenarios
         spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, "sound(0x1F5)", null);
 
         var entry = spawner.ModernEntries[0];
+        entry.Properties = "Hue 0x481 Name \"a gate rabbit\"";
         entry.SetScriptFromImport(
             EntryScriptHook.Spawn,
-            "target.Name = \"a gate rabbit\"\ntarget.Hue = 0x481\nsound(0x1F5)",
+            "target.Str = random(80, 120)\nsound(0x1F5)",
             null
         );
         entry.SetScriptFromImport(EntryScriptHook.Condition, "playersNearby(30) < 5", null);

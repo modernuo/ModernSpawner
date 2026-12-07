@@ -310,7 +310,7 @@ public class SpawnerEntryWizardGump : DynamicGump
                 break;
 
             case ButtonId_HelpProps:
-                from.SendMessage("Props: Set spawn properties. Format: PropName=Value/PropName2={min-max}. Example: Hue=0x8000/Str={80-120}");
+                from.SendMessage("Props: Name Value pairs, quoted when the value has spaces. Example: Hue 0x8000 Name \"an orc\". Random ranges go in OnSpawn: target.Str = random(80, 120)");
                 break;
 
             case ButtonId_HelpParams:

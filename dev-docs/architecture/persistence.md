@@ -24,8 +24,10 @@ Three formats:
   and write the DTO; a file in the old shape is refused with a "re-export" message. `useSmartPositioning`,
   `maxZDelta`, `maxPendingCycles` and the entry `spawnRange` are always written, because their defaults (true,
   20, 1, -1) are not their types' defaults.
-- **Entry `Properties`** use ModernUO's `Name Value` syntax everywhere. `PropertyBuilderGump` emits it;
-  `{min-max}` ranges become `target.Str = random(80, 120)` in the entry spawn script.
+- **Entry `Properties`** use ModernUO's `Name Value` syntax everywhere. Done: `PropertyBuilderGump` reads and
+  writes it, and a random range row becomes a `target.Str = random(80, 120)` line at the top of the entry's OnSpawn
+  script. The builder owns only lines of exactly that form: on Apply it replaces them and keeps every other line
+  in order. The script is written first, through the checked setter, so a refusal leaves `Properties` unchanged.
 - **Scripts** are plain strings in the DTO; there is no registry (`script-language.md`).
 - **Migrations**: `Projects/ModernSpawner/Migrations/` with v0 schemas; `.config/dotnet-tools.json` in this
   repo pointing at `ModernUOSchemaGenerator`; CI asserts schemas are current.
