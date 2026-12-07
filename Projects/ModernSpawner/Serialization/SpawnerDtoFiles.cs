@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using Server.Engines.Spawners;
+using Server.Json;
 
 namespace Server.Engines.ModernSpawner.Serialization;
 
@@ -118,7 +120,9 @@ public static class SpawnerDtoFiles
             dtos = read;
             return true;
         }
-        catch (Exception e) when (e is JsonException or NotSupportedException or IOException)
+        // Everything: a converter's own exceptions (a map name it cannot parse, a map index out of range) are not
+        // wrapped in JsonException, and a bad file must be refused, never thrown out of a gump or command.
+        catch (Exception e)
         {
             error = e.Message;
             return false;
@@ -170,12 +174,9 @@ public static class SpawnerDtoFiles
         return info;
     }
 
-    /// <summary>The spawner type a DTO builds, as staff know it: <c>ModernSpawnerDto</c> is "ModernSpawner".</summary>
-    public static string KindOf(SpawnerDto dto)
-    {
-        var name = dto.GetType().Name;
-        return name.EndsWith("Dto", StringComparison.Ordinal) ? name[..^3] : name;
-    }
+    /// <summary>The spawner type a DTO builds, as staff know it: its file discriminator ("Spawner", "ModernSpawner").</summary>
+    public static string KindOf(SpawnerDto dto) =>
+        dto.GetType().GetCustomAttribute<JsonDiscoverableTypeAttribute>()?.Discriminator ?? dto.GetType().Name;
 }
 
 /// <summary>A preview of one spawner file.</summary>

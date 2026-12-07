@@ -464,7 +464,6 @@ public class SpawnerImportGump : DynamicGump
         {
             _spawner.ApplyDtoInPlace(dto);
             SpawnerAudit.ImportRan(from, fullPath, 1);
-            _spawner.Respawn();
             from.SendMessage($"Configuration imported from: {fileName}");
             from.SendGump(new SpawnerSettingsGump(_spawner));
         }

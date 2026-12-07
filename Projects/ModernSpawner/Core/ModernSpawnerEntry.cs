@@ -72,10 +72,25 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     [SerializedJsonPropertyName("spawnAreaOffset")]
     private Point3D _spawnAreaOffset;
 
+    // Hand-written rather than [SerializableField(8)] so the JSON property can be always written: the spawner DTO
+    // omits defaults, which would drop 0 (spawn on the spot) and read it back as -1 (the whole HomeRange). The
+    // backing field is generated, so its -1 default is set in each constructor.
     /// <summary>Per-entry spawn range; -1 uses the spawner's <c>HomeRange</c>.</summary>
-    [SerializableField(8)]
-    [SerializedJsonPropertyName("spawnRange")]
-    private int _spawnRange = -1;
+    [SerializableProperty(8)]
+    [JsonPropertyName("spawnRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int SpawnRange
+    {
+        get => _spawnRange;
+        set
+        {
+            if (value != _spawnRange)
+            {
+                _spawnRange = value;
+                this.MarkDirty();
+            }
+        }
+    }
 
     /// <summary>Loot template name applied on spawn; null or empty keeps default creature loot.</summary>
     [SerializableField(9)]
@@ -131,6 +146,7 @@ public partial class ModernSpawnerEntry : SpawnerEntry
 
     public ModernSpawnerEntry(BaseSpawner parent) : base(parent)
     {
+        _spawnRange = -1;
     }
 
     [JsonConstructor]
@@ -142,6 +158,7 @@ public partial class ModernSpawnerEntry : SpawnerEntry
         string parameters = null
     ) : base(spawnedName, spawnedProbability, spawnedMaxCount, properties, parameters)
     {
+        _spawnRange = -1;
     }
 
     public ModernSpawnerEntry(
@@ -153,6 +170,7 @@ public partial class ModernSpawnerEntry : SpawnerEntry
         string parameters = null
     ) : base(parent, name, probability, maxCount, properties, parameters)
     {
+        _spawnRange = -1;
     }
 
     /// <summary>Effective minimum delay: the entry's override, else the spawner's.</summary>

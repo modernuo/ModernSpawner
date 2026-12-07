@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Serialization;
 using Server.Engines.Spawners;
@@ -139,6 +140,36 @@ public sealed class SpawnerDtoFilesTests : IDisposable
         Assert.False(string.IsNullOrEmpty(error));
     }
 
+    // A converter's own exceptions (the map converter's FormatException or IndexOutOfRangeException) are not wrapped
+    // in JsonException, and a hand-edited file must still be refused, never thrown out of a gump or command.
+    [Theory]
+    [InlineData("\"NoSuchMap\"")]
+    [InlineData("300")]
+    public void TryRead_BadMap_ReturnsErrorNoThrow(string map)
+    {
+        var path = Track(SpawnerDtoFiles.Write([Place("Rabbit", 1500)], UniqueName()));
+        File.WriteAllText(path, Regex.Replace(File.ReadAllText(path), "\"map\":\\s*\"[^\"]*\"", $"\"map\": {map}"));
+
+        Assert.False(SpawnerDtoFiles.TryRead(path, out _, out var error));
+        Assert.False(string.IsNullOrEmpty(error));
+        Assert.False(SpawnerDtoFiles.GetFileInfo(Path.GetFileName(path)).IsValid);
+    }
+
+    [Fact]
+    public void KindOf_NamesTheSpawnerTypeStaffKnow()
+    {
+        var stock = new Spawner("Rabbit");
+        try
+        {
+            Assert.Equal("Spawner", SpawnerDtoFiles.KindOf(stock.ToDto()));
+            Assert.Equal("ModernSpawner", SpawnerDtoFiles.KindOf(Place("Rabbit", 1500).ToDto()));
+        }
+        finally
+        {
+            stock.Delete();
+        }
+    }
+
     [Fact]
     public void TryRead_MissingFile_ReturnsError()
     {
@@ -181,6 +212,37 @@ public sealed class SpawnerDtoFilesTests : IDisposable
         Assert.Equal("spawner.Notes = \"on\"", target.GetScriptSource(SpawnerScriptHook.Activate));
         Assert.IsType<KillWaveGauntlet>(target.Behavior);
         Assert.True(target.Running);
+    }
+
+    [Fact]
+    public void ApplyDtoInPlace_StoppedSpawner_StaysStoppedAndEmpty()
+    {
+        var dto = (ModernSpawnerDto)Configured().ToDto();
+        var target = Place("Bird", 1520);
+        target.Stop();
+
+        target.ApplyDtoInPlace(dto);
+
+        Assert.False(target.Running);
+        Assert.Empty(target.Spawned);
+    }
+
+    [Fact]
+    public void ApplyDtoInPlace_RunningSpawnerFilledToTheNewCount_KeepsItsTimer()
+    {
+        // The target's spawns already fill the file's count, which stops the timer; replacing the entries deletes
+        // those spawns, so the timer has to come back.
+        var source = Place("Rabbit", 1500);
+        source.Count = 1;
+        var target = Place("Bird", 1520);
+        target.Count = 1;
+        target.Respawn();
+
+        target.ApplyDtoInPlace((ModernSpawnerDto)source.ToDto());
+
+        Assert.True(target.Running);
+        Assert.Empty(target.Spawned);
+        Assert.True(target.NextSpawn > TimeSpan.Zero);
     }
 
     [Fact]

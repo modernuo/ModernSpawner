@@ -115,6 +115,21 @@ public sealed class SpawnerImportGumpTests : IDisposable
     }
 
     [Fact]
+    public void Import_OntoStoppedSpawner_StaysStoppedAndSpawnsNothing()
+    {
+        var name = WriteFile([Place("Rabbit", 1500).ToDto()]);
+        var target = Place("Bird", 1510);
+        target.Stop();
+        var gm = NewConnectedDeveloper();
+
+        PressImport(target, gm, name);
+
+        Assert.Equal("Rabbit", Assert.Single(target.ModernEntries).SpawnedName);
+        Assert.False(target.Running);
+        Assert.Empty(target.Spawned);
+    }
+
+    [Fact]
     public void Import_TwoSpawners_Refused_NothingChanges()
     {
         var name = WriteFile([Place("Rabbit", 1500).ToDto(), Place("Bird", 1510).ToDto()]);

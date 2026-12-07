@@ -84,6 +84,20 @@ public sealed class SpawnerDtoRoundTripTests : IDisposable
     }
 
     [Fact]
+    public void Dto_RoundTrip_KeepsZeroPendingCyclesAndZeroSpawnRange()
+    {
+        // Both have a non-zero default, so a zero must be written or it reads back as the default.
+        var spawner = Place();
+        spawner.MaxPendingCycles = 0;
+        spawner.ModernEntries[0].SpawnRange = 0;
+
+        var loaded = RoundTrip(spawner, out _);
+
+        Assert.Equal(0, loaded.MaxPendingCycles);
+        Assert.Equal(0, loaded.ModernEntries[0].SpawnRange);
+    }
+
+    [Fact]
     public void Dto_DefaultOptions_RandomOmitted_PositioningAlwaysWritten()
     {
         RoundTrip(Place(), out var json);

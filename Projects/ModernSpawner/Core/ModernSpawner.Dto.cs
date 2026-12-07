@@ -80,7 +80,6 @@ public partial class ModernSpawner
         return exported;
     }
 
-    /// <summary>Applies the ModernSpawner-specific DTO fields (import path).</summary>
     /// <summary>
     /// Applies a DTO's configuration onto this live spawner, for the import gump. Serial, location, map, guid and
     /// whether it is running stay this spawner's own; entries are replaced, so their spawns are removed.
@@ -124,6 +123,7 @@ public partial class ModernSpawner
         EnsureTriggersActive();
     }
 
+    /// <summary>Applies the ModernSpawner-specific DTO fields (import path).</summary>
     internal void ApplyModernDto(ModernSpawnerDto dto)
     {
         // The behaviour's name is stored first so the scripts below compile against its functions; the
@@ -284,6 +284,8 @@ public sealed record ModernSpawnerDto : SpawnerDto
     public bool HoldSequence { get; init; }
 
     /// <summary>Queue bound for trigger-bought cycles; <c>0</c> means run-now-or-drop.</summary>
+    // Always written: 0 would be dropped and read back as 1.
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonPropertyName("maxPendingCycles")]
     [JsonPropertyOrder(36)]
     public int MaxPendingCycles { get; init; } = 1;
