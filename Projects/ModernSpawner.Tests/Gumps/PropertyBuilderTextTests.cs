@@ -121,6 +121,19 @@ public sealed class PropertyBuilderTextTests
     }
 
     [Fact]
+    public void ChangesSpawnScript_OnlyWhenRandomRowsDiffer()
+    {
+        const string script = "sound(5)\r\ntarget.Str = random(1, 2)\n\n";
+
+        Assert.False(PropertyBuilderText.ChangesSpawnScript(script, [Fixed("Hue", "5"), Random("Str", 1, 2), Random("", 3, 4)]));
+        Assert.False(PropertyBuilderText.ChangesSpawnScript(null, [Fixed("Hue", "5")]));
+        Assert.True(PropertyBuilderText.ChangesSpawnScript(script, [Random("Str", 1, 3)]));
+        Assert.True(PropertyBuilderText.ChangesSpawnScript(script, [Random("Dex", 1, 2)]));
+        Assert.True(PropertyBuilderText.ChangesSpawnScript(script, []));
+        Assert.True(PropertyBuilderText.ChangesSpawnScript(script, [Random("Str", 1, 2), Random("Dex", 1, 2)]));
+    }
+
+    [Fact]
     public void Validate_AcceptsGoodRows()
     {
         Assert.True(PropertyBuilderText.TryValidate([Fixed("Hue", "5"), Random("Str", 2, 2)], out var error));

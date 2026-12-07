@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Server.Gumps;
 using Server.Network;
@@ -7,18 +6,19 @@ using Server.Text;
 namespace Server.Engines.ModernSpawner;
 
 /// <summary>
-/// Wizard-style gump for building spawn entry properties visually.
-/// Allows users to set property values (fixed or random range) without knowing the syntax.
+/// Wizard-style gump for building an entry's properties without knowing the syntax. Fixed rows are written to the
+/// entry's <c>Properties</c> as ModernUO <c>Name Value</c> pairs; random rows become
+/// <c>target.Name = random(min, max)</c> lines at the top of its OnSpawn script (<see cref="PropertyBuilderText" />).
 /// </summary>
 public class PropertyBuilderGump : DynamicGump
 {
     private readonly ModernSpawner _spawner;
     private readonly ModernSpawnerEntry _entry;
-    private readonly List<PropertyPart> _properties;
+    private readonly List<PropertyRow> _rows;
 
     // Layout constants
     private const int Width = 500;
-    private const int Height = 450;
+    private const int Height = 530;
     private const int PropertiesPerPage = 6;
 
     // Text entry IDs
@@ -46,62 +46,19 @@ public class PropertyBuilderGump : DynamicGump
     public override bool Singleton => true;
 
     public PropertyBuilderGump(ModernSpawner spawner, ModernSpawnerEntry entry)
-        : this(spawner, entry, ParseExistingProperties(entry.Properties))
+        : this(
+            spawner,
+            entry,
+            PropertyBuilderText.Parse(entry.Properties, entry.GetScriptSource(EntryScriptHook.Spawn))
+        )
     {
     }
 
-    private PropertyBuilderGump(ModernSpawner spawner, ModernSpawnerEntry entry, List<PropertyPart> properties) : base(50, 50)
+    private PropertyBuilderGump(ModernSpawner spawner, ModernSpawnerEntry entry, List<PropertyRow> rows) : base(50, 50)
     {
         _spawner = spawner;
         _entry = entry;
-        _properties = properties;
-    }
-
-    private static List<PropertyPart> ParseExistingProperties(string properties)
-    {
-        var result = new List<PropertyPart>();
-
-        if (string.IsNullOrWhiteSpace(properties))
-        {
-            return result;
-        }
-
-        var span = properties.AsSpan();
-        foreach (var pairRange in span.Split('/'))
-        {
-            var pair = span[pairRange].Trim();
-            if (pair.IsEmpty)
-            {
-                continue;
-            }
-
-            var equalsIndex = pair.IndexOf('=');
-            if (equalsIndex <= 0)
-            {
-                continue;
-            }
-
-            var propName = pair[..equalsIndex].Trim().ToString();
-            var propValue = pair[(equalsIndex + 1)..].Trim();
-
-            // Check if it's a range value {min-max}
-            if (propValue.Length > 2 && propValue[0] == '{' && propValue[^1] == '}')
-            {
-                var rangeValue = propValue[1..^1];
-                var dashIndex = rangeValue.IndexOf('-');
-                if (dashIndex > 0 &&
-                    int.TryParse(rangeValue[..dashIndex], out var min) &&
-                    int.TryParse(rangeValue[(dashIndex + 1)..], out var max))
-                {
-                    result.Add(new PropertyPart(propName, true, null, min, max));
-                    continue;
-                }
-            }
-
-            result.Add(new PropertyPart(propName, false, propValue.ToString(), 0, 0));
-        }
-
-        return result;
+        _rows = rows;
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
@@ -119,23 +76,34 @@ public class PropertyBuilderGump : DynamicGump
 
         // Info text
         builder.AddHtml(20, y, Width - 40, 30,
-            "Add properties below; each is a fixed value or a random range.",
+            "Fixed rows go to Properties. Random rows become lines at the top of the OnSpawn script.",
             "#C0C0C0");
         y += 40;
 
         // --- Preview Section ---
-        builder.AddHtml(20, y, 200, 20, "Generated Properties", "#00BFFF");
-        y += 22;
-        var sb = ValueStringBuilder.Create();
-        BuildPropertiesString(ref sb);
-        builder.AddImageTiled(20, y, Width - 40, 30, 0xA40);
-        builder.AddImageTiled(21, y + 1, Width - 42, 28, 0xE14);
-        builder.AddHtml(24, y + 4, Width - 48, 24, sb.Length == 0 ? "(empty)" : sb.AsSpan(), "#00FF00");
-        y += 40;
-        sb.Dispose();
+        var properties = PropertyBuilderText.FormatProperties(_rows);
+        y = AddPreview(ref builder, y, "Properties", properties ?? "(none)");
+
+        using var lines = ValueStringBuilder.Create();
+        foreach (var row in _rows)
+        {
+            if (!row.IsRandom || string.IsNullOrEmpty(row.Name))
+            {
+                continue;
+            }
+
+            if (lines.Length > 0)
+            {
+                lines.Append("; ");
+            }
+
+            lines.Append($"target.{row.Name} = random({row.Min}, {row.Max})");
+        }
+
+        y = AddPreview(ref builder, y, "OnSpawn lines", lines.Length == 0 ? "(none)" : lines.ToString());
 
         // --- Properties List ---
-        builder.AddHtml(20, y, 200, 20, "Properties", "#00BFFF");
+        builder.AddHtml(20, y, 200, 20, "Rows", "#00BFFF");
         y += 25;
 
         // Header
@@ -145,9 +113,9 @@ public class PropertyBuilderGump : DynamicGump
         builder.AddLabel(360, y, 0x384, "Max");
         y += 22;
 
-        for (var i = 0; i < _properties.Count && i < PropertiesPerPage; i++)
+        for (var i = 0; i < _rows.Count && i < PropertiesPerPage; i++)
         {
-            var prop = _properties[i];
+            var prop = _rows[i];
 
             // Delete button
             builder.AddButton(20, y, 0xFA2, 0xFA4, ButtonId_DeleteBase + i);
@@ -223,42 +191,14 @@ public class PropertyBuilderGump : DynamicGump
         builder.AddLabel(Width - 45, Height - 32, 0x384, "Cancel");
     }
 
-    private void BuildPropertiesString(scoped ref ValueStringBuilder sb)
+    private static int AddPreview(ref DynamicGumpBuilder builder, int y, string label, string text)
     {
-        if (_properties.Count == 0)
-        {
-            return;
-        }
-
-        for (var i = 0; i < _properties.Count; i++)
-        {
-            var prop = _properties[i];
-            if (string.IsNullOrEmpty(prop.Name))
-            {
-                continue;
-            }
-
-            if (i > 0)
-            {
-                sb.Append('/');
-            }
-
-            if (prop.IsRandom)
-            {
-                sb.Append(prop.Name);
-                sb.Append("={");
-                sb.Append(prop.Min);
-                sb.Append('-');
-                sb.Append(prop.Max);
-                sb.Append('}');
-            }
-            else
-            {
-                sb.Append(prop.Name);
-                sb.Append('=');
-                sb.Append(prop.Value);
-            }
-        }
+        builder.AddHtml(20, y, 200, 20, label, "#00BFFF");
+        y += 22;
+        builder.AddImageTiled(20, y, Width - 40, 26, 0xA40);
+        builder.AddImageTiled(21, y + 1, Width - 42, 24, 0xE14);
+        builder.AddHtml(24, y + 3, Width - 48, 22, text.FixHtml(), "#00FF00");
+        return y + 32;
     }
 
     public override void OnResponse(NetState state, in RelayInfo info)
@@ -288,10 +228,10 @@ public class PropertyBuilderGump : DynamicGump
 
             case ButtonId_Apply:
                 {
-                    var sb = ValueStringBuilder.Create();
-                    BuildPropertiesString(ref sb);
-                    _entry.Properties = sb.ToString();
-                    sb.Dispose();
+                    if (!TryApply(from))
+                    {
+                        break;
+                    }
 
                     from.SendMessage("Properties applied.");
                     from.SendGump(new SpawnerEntryWizardGump(_spawner, _entry));
@@ -306,43 +246,43 @@ public class PropertyBuilderGump : DynamicGump
 
             case ButtonId_AddProperty:
                 {
-                    _properties.Add(new PropertyPart("", false, "", 0, 0));
+                    _rows.Add(new PropertyRow("", false, "", 0, 0));
                     break;
                 }
 
             case ButtonId_PresetHue:
                 {
-                    _properties.Add(new PropertyPart("Hue", false, "0x8000", 0, 0));
+                    _rows.Add(new PropertyRow("Hue", false, "0x8000", 0, 0));
                     break;
                 }
 
             case ButtonId_PresetName:
                 {
-                    _properties.Add(new PropertyPart("Name", false, "Custom Name", 0, 0));
+                    _rows.Add(new PropertyRow("Name", false, "Custom Name", 0, 0));
                     break;
                 }
 
             case ButtonId_PresetStr:
                 {
-                    _properties.Add(new PropertyPart("Str", true, null, 80, 120));
+                    _rows.Add(new PropertyRow("Str", true, null, 80, 120));
                     break;
                 }
 
             case ButtonId_PresetDex:
                 {
-                    _properties.Add(new PropertyPart("Dex", true, null, 80, 120));
+                    _rows.Add(new PropertyRow("Dex", true, null, 80, 120));
                     break;
                 }
 
             case ButtonId_PresetInt:
                 {
-                    _properties.Add(new PropertyPart("Int", true, null, 80, 120));
+                    _rows.Add(new PropertyRow("Int", true, null, 80, 120));
                     break;
                 }
 
             case ButtonId_PresetHits:
                 {
-                    _properties.Add(new PropertyPart("Hits", true, null, 100, 200));
+                    _rows.Add(new PropertyRow("Hits", true, null, 100, 200));
                     break;
                 }
 
@@ -352,39 +292,66 @@ public class PropertyBuilderGump : DynamicGump
                     if (info.ButtonID is >= ButtonId_DeleteBase and < ButtonId_ToggleTypeBase)
                     {
                         var deleteIndex = info.ButtonID - ButtonId_DeleteBase;
-                        if (deleteIndex >= 0 && deleteIndex < _properties.Count)
+                        if (deleteIndex >= 0 && deleteIndex < _rows.Count)
                         {
-                            _properties.RemoveAt(deleteIndex);
+                            _rows.RemoveAt(deleteIndex);
                         }
                     }
                     // Check for toggle type button
                     else if (info.ButtonID is >= ButtonId_ToggleTypeBase and < ButtonId_PresetHue)
                     {
                         var toggleIndex = info.ButtonID - ButtonId_ToggleTypeBase;
-                        if (toggleIndex >= 0 && toggleIndex < _properties.Count)
+                        if (toggleIndex >= 0 && toggleIndex < _rows.Count)
                         {
-                            var prop = _properties[toggleIndex];
-                            _properties[toggleIndex] = new PropertyPart(
-                                prop.Name,
-                                !prop.IsRandom,
-                                prop.Value,
-                                prop.Min,
-                                prop.Max
-                            );
+                            var prop = _rows[toggleIndex];
+                            _rows[toggleIndex] = prop with { IsRandom = !prop.IsRandom };
                         }
                     }
                     break;
                 }
         }
 
-        from.SendGump(new PropertyBuilderGump(_spawner, _entry, _properties));
+        from.SendGump(new PropertyBuilderGump(_spawner, _entry, _rows));
+    }
+
+    /// <summary>
+    /// Writes the rows to the entry: the OnSpawn script first, through the checked setter, then <c>Properties</c>,
+    /// so a refusal leaves both as they were. Returns false, after telling the editor why, when it refuses.
+    /// </summary>
+    private bool TryApply(Mobile from)
+    {
+        if (!PropertyBuilderText.TryValidate(_rows, out var error))
+        {
+            from.SendMessage(0x22, $"Not applied: {error}");
+            return false;
+        }
+
+        var script = _entry.GetScriptSource(EntryScriptHook.Spawn);
+        if (PropertyBuilderText.ChangesSpawnScript(script, _rows))
+        {
+            var merged = PropertyBuilderText.MergeSpawnScript(script, _rows);
+            if (!ScriptGumpSave.IsEditable(merged))
+            {
+                from.SendMessage(0x22, "Not applied: the OnSpawn script would need more than 6 lines.");
+                return false;
+            }
+
+            if (!_entry.TrySetScript(EntryScriptHook.Spawn, merged, from, out var errors))
+            {
+                from.SendMessage(0x22, $"Not applied: {ScriptGumpSave.Describe("OnSpawn", errors)}");
+                return false;
+            }
+        }
+
+        _entry.Properties = PropertyBuilderText.FormatProperties(_rows);
+        return true;
     }
 
     private void ReadPropertyValues(RelayInfo info)
     {
-        for (var i = 0; i < _properties.Count && i < PropertiesPerPage; i++)
+        for (var i = 0; i < _rows.Count && i < PropertiesPerPage; i++)
         {
-            var prop = _properties[i];
+            var prop = _rows[i];
 
             // Read name
             var nameEntry = info.GetTextEntry(TextId_PropNameBase + i);
@@ -407,7 +374,7 @@ public class PropertyBuilderGump : DynamicGump
                     max = parsedMax;
                 }
 
-                _properties[i] = new PropertyPart(name, true, null, min, max);
+                _rows[i] = new PropertyRow(name, true, null, min, max);
             }
             else
             {
@@ -415,26 +382,8 @@ public class PropertyBuilderGump : DynamicGump
                 var valueEntry = info.GetTextEntry(TextId_PropValueBase + i);
                 var value = valueEntry?.Trim() ?? prop.Value;
 
-                _properties[i] = new PropertyPart(name, false, value, 0, 0);
+                _rows[i] = new PropertyRow(name, false, value, 0, 0);
             }
-        }
-    }
-
-    private class PropertyPart
-    {
-        public string Name { get; }
-        public bool IsRandom { get; }
-        public string Value { get; }
-        public int Min { get; }
-        public int Max { get; }
-
-        public PropertyPart(string name, bool isRandom, string value, int min, int max)
-        {
-            Name = name;
-            IsRandom = isRandom;
-            Value = value;
-            Min = min;
-            Max = max;
         }
     }
 }

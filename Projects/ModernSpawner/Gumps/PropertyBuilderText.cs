@@ -129,7 +129,7 @@ internal static class PropertyBuilderText
             sb.Append(' ');
 
             var value = row.Value ?? "";
-            if (value.Length == 0 || value.Contains(' '))
+            if (value.Length == 0 || value.AsSpan().Contains(' '))
             {
                 sb.Append('"');
                 sb.Append(value);
@@ -201,6 +201,47 @@ internal static class PropertyBuilderText
     }
 
     /// <summary>
+    /// Whether applying <paramref name="rows" /> would change the builder lines of <paramref name="spawnScript" />:
+    /// false when its range lines already are the named random rows, in order. An unchanged script is left as it
+    /// is, so applying fixed rows never needs script access or rewrites hand-written formatting.
+    /// </summary>
+    public static bool ChangesSpawnScript(string spawnScript, List<PropertyRow> rows)
+    {
+        var index = 0;
+        var rest = spawnScript.AsSpan();
+        while (NextLine(ref rest, out var line))
+        {
+            if (!TryParseRangeLine(line, out var name, out var min, out var max))
+            {
+                continue;
+            }
+
+            if (!NextRandomRow(rows, ref index, out var row) || row.Name != name || row.Min != min || row.Max != max)
+            {
+                return true;
+            }
+        }
+
+        return NextRandomRow(rows, ref index, out _);
+    }
+
+    // The next random row with a name at or after index, moving index past it.
+    private static bool NextRandomRow(List<PropertyRow> rows, ref int index, out PropertyRow row)
+    {
+        while (index < rows.Count)
+        {
+            row = rows[index++];
+            if (row.IsRandom && !string.IsNullOrEmpty(row.Name))
+            {
+                return true;
+            }
+        }
+
+        row = default;
+        return false;
+    }
+
+    /// <summary>
     /// Whether every named row can be written and read back: an identifier name, no two names equal ignoring case
     /// (as <c>BaseSpawner</c> matches them), a fixed value <see cref="CommandSystem.Split" /> can quote, and a
     /// random range whose minimum is not above its maximum. Rows without a name are skipped, as on write.
@@ -238,7 +279,7 @@ internal static class PropertyBuilderText
                     return false;
                 }
             }
-            else if (row.Value != null && (row.Value.Contains('"') || row.Value.EndsWith('\\')))
+            else if (row.Value is { Length: > 0 } value && (value.AsSpan().Contains('"') || value[^1] == '\\'))
             {
                 error = $"Row {i + 1}: a value cannot contain a quote or end with a backslash.";
                 return false;
