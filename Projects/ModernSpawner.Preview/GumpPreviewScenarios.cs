@@ -18,6 +18,7 @@ public static class GumpPreviewScenarios
     public const string FullPage2 = "full-page-2";
     public const string FullBehaviorAttached = "full-behavior-attached";
     public const string FullBehaviorMissing = "full-behavior-missing";
+    public const string FullBehaviorRefused = "full-behavior-refused";
 
     public static readonly string[] GumpNames =
     [
@@ -47,6 +48,7 @@ public static class GumpPreviewScenarios
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorTab));
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorAttached));
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorMissing));
+        cases.Add((nameof(SpawnerSettingsGump), FullBehaviorRefused));
         cases.Add((nameof(TriggerConfigGump), FullPage2));
         cases.Add((nameof(ScriptsConfigGump), FullPage2));
         cases.Add((nameof(SpawnerEntryWizardGump), FullPage2));
@@ -70,6 +72,12 @@ public static class GumpPreviewScenarios
             case FullBehaviorMissing:
                 {
                     spawner.SetBehaviorFromImport("RetiredEvent", $"note {new string('x', 300)}");
+                    break;
+                }
+            // A registered name whose stored settings are refused: nothing attaches and the summary says why.
+            case FullBehaviorRefused:
+                {
+                    spawner.SetBehaviorFromImport(KillWaveGauntlet.Name, "waves 0");
                     break;
                 }
         }
@@ -137,7 +145,7 @@ public static class GumpPreviewScenarios
         return gumpName switch
         {
             nameof(ModernSpawnerGump)      => new ModernSpawnerGump(spawner, full ? entry : null),
-            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario is FullBehaviorTab or FullBehaviorAttached or FullBehaviorMissing)
+            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario is FullBehaviorTab or FullBehaviorAttached or FullBehaviorMissing or FullBehaviorRefused)
             {
                 // Sending sets this from the viewer; the full layouts check the button too.
                 ShowImportExport = full

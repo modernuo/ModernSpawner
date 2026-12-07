@@ -424,6 +424,8 @@ On the settings gump's Behavior tab, the **Behaviour** section has three parts:
   empty to remove the behaviour.
 - Below it, the behaviour's one-line summary. `(missing)` means the spawner names a behaviour this shard does not
   have (an import from another shard, or one since removed). The spawner keeps the name and runs without it.
+  `(not attached: settings refused, see log)` means the behaviour is there but refused the stored settings (an
+  import with settings it does not accept); fix the settings and save.
 - **Settings**: `Name Value` pairs in the same syntax as entry properties, for example
   `waves 3 waveDelay 10 bosses 0x4000A1B2,0x4000A1B3`. At most 512 characters; settings longer than the
   gump's 239-character field arrive only by import and show read-only.
@@ -465,6 +467,10 @@ To set one up:
 | `waveDelay` | 5 seconds | pause after a wave is cleared, before the next wave or the first boss |
 | `bosses` | none, at most 10 | the boss spawners' serials, run in order |
 | `cooldown` | 300 seconds | wait after the last stage before a new run may start |
+
+Boss serials are shard-local. Exported settings carry them as they are, so after an import onto another shard,
+or after the boss spawners are re-created, enter the serials again: a serial may now name a different spawner.
+When the gauntlet attaches it logs each boss it resolved, with its location, so you can check them.
 
 Its scripts can call `startGauntlet()` (starts a run if it is idle and returns whether it did),
 `gauntletWave()` (the current wave, or 0 outside the waves) and `gauntletStage()` (`"idle"`, `"wave"`,

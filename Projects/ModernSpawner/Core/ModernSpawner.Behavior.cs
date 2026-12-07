@@ -38,7 +38,7 @@ public partial class ModernSpawner
     /// </summary>
     public event SpawnedDeathHandler SpawnedDeath;
 
-    /// <summary>The behaviour name scripts compile with: the stored one, attached or not (D-e).</summary>
+    /// <summary>The behaviour name scripts compile with: the stored one, attached or not.</summary>
     internal string ScriptBehaviorName => _behaviorName;
 
     /// <summary>How many handlers <see cref="SpawnedDeath" /> has; for tests.</summary>
@@ -111,7 +111,7 @@ public partial class ModernSpawner
     }
 
     /// <summary>
-    /// Stores an imported (or duped) behaviour as it is and attaches it if it can be (D-e): an unknown name or
+    /// Stores an imported (or duped) behaviour as it is and attaches it if it can be: an unknown name or
     /// settings the behaviour refuses are kept and logged, and the spawner runs without an instance. Settings over
     /// <see cref="Behaviors.BehaviorSettings.MaxLength" /> are cut to it, with a warning.
     /// </summary>
@@ -119,8 +119,25 @@ public partial class ModernSpawner
     /// <param name="settings">The stored settings text, or null.</param>
     internal void SetBehaviorFromImport(string name, string settings)
     {
-        name = string.IsNullOrWhiteSpace(name) ? null : name;
+        StoreBehaviorFromImport(name, settings);
+        AttachStoredBehavior();
+    }
+
+    /// <summary>
+    /// The store half of <see cref="SetBehaviorFromImport" />: detaches the current instance and records the name
+    /// (in its registered spelling when it resolves) and settings, without attaching. An import calls this before
+    /// it imports scripts, so they compile against the behaviour's functions, then attaches with
+    /// <see cref="AttachImportedBehavior" />.
+    /// </summary>
+    internal void StoreBehaviorFromImport(string name, string settings)
+    {
+        name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         settings = string.IsNullOrWhiteSpace(settings) ? null : settings;
+
+        if (name != null && SpawnerBehaviors.TryGet(name, out var info))
+        {
+            name = info.Name;
+        }
 
         if (settings != null && settings.Length > Behaviors.BehaviorSettings.MaxLength)
         {
@@ -135,8 +152,10 @@ public partial class ModernSpawner
         DetachBehavior(BehaviorCallback.Detached);
         BehaviorName = name;
         BehaviorSettings = name == null ? null : settings;
-        AttachStoredBehavior();
     }
+
+    /// <summary>Attaches what <see cref="StoreBehaviorFromImport" /> stored, if it can be.</summary>
+    internal void AttachImportedBehavior() => AttachStoredBehavior();
 
     /// <summary>
     /// Attaches an instance of the stored behaviour when there is a name and nothing is attached yet. An unknown
@@ -216,7 +235,7 @@ public partial class ModernSpawner
 
     /// <summary>
     /// Detaches the current instance, if any, and tells it with <paramref name="callback" />: <c>Detached</c>, or
-    /// <c>Deleted</c> when the spawner is being deleted (D-g). The spawner forgets the instance first, so nothing
+    /// <c>Deleted</c> when the spawner is being deleted. The spawner forgets the instance first, so nothing
     /// reaches it after this call, even when it is the instance's own callback that detaches it.
     /// </summary>
     private void DetachBehavior(BehaviorCallback callback)

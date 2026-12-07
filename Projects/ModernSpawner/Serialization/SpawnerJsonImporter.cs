@@ -119,6 +119,10 @@ public static class SpawnerJsonImporter
             }
         }
 
+        // The behaviour's name is stored before any script is imported so the scripts compile against its
+        // functions; the instance attaches after them.
+        StoreBehavior(spawner, data.Behavior);
+
         // Import entries
         if (data.Entries != null)
         {
@@ -191,6 +195,9 @@ public static class SpawnerJsonImporter
                     area.Width, area.Height, sbyte.MaxValue - sbyte.MinValue);
             }
         }
+
+        // Stored before the scripts, attached after them (see CreateSpawner).
+        StoreBehavior(spawner, data.Behavior);
 
         // Clear existing entries and import new ones
         spawner.RemoveAllEntries();
@@ -417,11 +424,19 @@ public static class SpawnerJsonImporter
     }
 
     // Like the scripts: a file without a behaviour keeps the spawner's own.
+    private static void StoreBehavior(ModernSpawner spawner, BehaviorData behavior)
+    {
+        if (behavior != null)
+        {
+            spawner.StoreBehaviorFromImport(behavior.Name, behavior.Settings);
+        }
+    }
+
     private static void ImportBehavior(ModernSpawner spawner, BehaviorData behavior)
     {
         if (behavior != null)
         {
-            spawner.SetBehaviorFromImport(behavior.Name, behavior.Settings);
+            spawner.AttachImportedBehavior();
         }
     }
 

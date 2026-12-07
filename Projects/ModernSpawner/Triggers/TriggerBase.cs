@@ -32,7 +32,7 @@ public abstract class TriggerBase : ITrigger
     public CycleMode Mode { get; set; } = CycleMode.Now;
 
     // The compiled when: condition, kept beside WhenSource and compiled on first use. It sees built-ins only
-    // (D-d), so it compiles with no behaviour name.
+    // (script-language.md section 9), so it compiles with no behaviour name.
     private ScriptSlot _when;
 
     /// <inheritdoc />

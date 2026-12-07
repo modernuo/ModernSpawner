@@ -83,6 +83,10 @@ public partial class ModernSpawner
     /// <summary>Applies the ModernSpawner-specific DTO fields (import path).</summary>
     internal void ApplyModernDto(ModernSpawnerDto dto)
     {
+        // The behaviour's name is stored first so the scripts below compile against its functions; the
+        // instance attaches last.
+        StoreBehaviorFromImport(dto.BehaviorName, dto.BehaviorSettings);
+
         // Scripts are stored as they came, even invalid ones, which stay inert (spec §6.3).
         SetScriptFromImport(SpawnerScriptHook.Activate, dto.OnActivateScript, dto.OnActivateScriptEditor);
         SetScriptFromImport(SpawnerScriptHook.Deactivate, dto.OnDeactivateScript, dto.OnDeactivateScriptEditor);
@@ -132,7 +136,7 @@ public partial class ModernSpawner
         _refractoryMin = dto.RefractoryMin;
         _refractoryMax = dto.RefractoryMax;
 
-        SetBehaviorFromImport(dto.BehaviorName, dto.BehaviorSettings);
+        AttachImportedBehavior();
     }
 }
 

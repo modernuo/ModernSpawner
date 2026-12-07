@@ -112,6 +112,67 @@ public sealed class SettingsGumpBehaviorTests : IDisposable
         Assert.Null(spawner.Behavior);
     }
 
+    [Fact]
+    public void Save_StoredValuesTypedBack_DoesNotReattach()
+    {
+        var spawner = Place();
+        var gm = NewConnectedGameMaster();
+        spawner.SetBehaviorFromImport("KillWaveGauntlet", "waves 2");
+        var attached = spawner.Behavior;
+
+        Respond(spawner, gm, (SpawnerSettingsGump.TextId_BehaviorName, "KillWaveGauntlet"),
+            (SpawnerSettingsGump.TextId_BehaviorSettings, "waves 2"));
+
+        Assert.Same(attached, spawner.Behavior);
+        Assert.Empty(_audit);
+    }
+
+    [Fact]
+    public void Save_CaseOnlyNameChange_DoesNotReattach()
+    {
+        var spawner = Place();
+        var gm = NewConnectedGameMaster();
+        spawner.SetBehaviorFromImport("KillWaveGauntlet", "waves 2");
+        var attached = spawner.Behavior;
+
+        Respond(spawner, gm, (SpawnerSettingsGump.TextId_BehaviorName, "killwavegauntlet"),
+            (SpawnerSettingsGump.TextId_BehaviorSettings, "waves 2"));
+
+        Assert.Same(attached, spawner.Behavior);
+        Assert.Empty(_audit);
+    }
+
+    [Fact]
+    public void Save_RefusedTextSavedAgain_IsAttemptedAgain()
+    {
+        var spawner = Place();
+        var gm = NewConnectedGameMaster();
+        spawner.SetBehaviorFromImport("KillWaveGauntlet", "waves 2");
+
+        // Refused (waves 0); the stored values are untouched, so the same text differs from them on the next save
+        // too and is tried again instead of being taken for what the gump drew.
+        Respond(spawner, gm, (SpawnerSettingsGump.TextId_BehaviorName, "KillWaveGauntlet"),
+            (SpawnerSettingsGump.TextId_BehaviorSettings, "waves 0"));
+        Respond(spawner, gm, (SpawnerSettingsGump.TextId_BehaviorName, "KillWaveGauntlet"),
+            (SpawnerSettingsGump.TextId_BehaviorSettings, "waves 0"));
+
+        Assert.Equal("waves 2", spawner.BehaviorSettings);
+        Assert.Empty(_audit);
+        Assert.NotNull(gm.FindGump<SpawnerSettingsGump>());
+    }
+
+    [Fact]
+    public void Build_RegisteredNameWithRefusedSettings_SaysNotAttached()
+    {
+        var spawner = Place();
+        spawner.SetBehaviorFromImport("KillWaveGauntlet", "waves 0");
+
+        var layout = GumpLayout.Compile(new SpawnerSettingsGump(spawner, true));
+
+        Assert.Contains(layout.Elements, e => e.Text != null && e.Text.Contains("(not attached: settings refused, see log)"));
+        Assert.DoesNotContain(layout.Elements, e => e.Text != null && e.Text.Contains("(missing)"));
+    }
+
     private static GumpElement Entry(GumpLayout layout, int textId) =>
         Assert.Single(layout.Elements, e => e.Name == "textentrylimited" && e.Args[5] == textId);
 

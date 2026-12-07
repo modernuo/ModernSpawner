@@ -56,9 +56,7 @@ public class SpawnerSettingsGump : DynamicGump
     private readonly string _pendingBehaviorSettings;
     private bool _canImportExport;
 
-    // What the behaviour fields showed, so a save applies them only when the editor changed them.
-    private string _renderedBehaviorName;
-    private string _renderedBehaviorSettings;
+    // Whether the settings field was drawn as an entry; one over the client's limit is read-only.
     private bool _behaviorSettingsEditable;
 
     // A refused behaviour edit, carried into the re-sent gump so the typed text is not lost.
@@ -322,8 +320,6 @@ public class SpawnerSettingsGump : DynamicGump
 
         var name = _pendingBehaviorName ?? _spawner.BehaviorName ?? "";
         var settings = _pendingBehaviorSettings ?? _spawner.BehaviorSettings ?? "";
-        _renderedBehaviorName = name;
-        _renderedBehaviorSettings = settings;
         _behaviorSettingsEditable = settings.Length <= ScriptGumpSave.MaxFieldLength;
 
         builder.AddLabel(LabelX, y, 0x384, "Behaviour name:");
@@ -335,6 +331,12 @@ public class SpawnerSettingsGump : DynamicGump
         if (_spawner.Behavior != null && SpawnerBehaviors.TryGet(_spawner.BehaviorName, out var info))
         {
             builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, info.Summary.FixHtml(), "#A0A0A0");
+        }
+        else if (_spawner.BehaviorName != null && SpawnerBehaviors.TryGet(_spawner.BehaviorName, out _))
+        {
+            builder.AddHtml(
+                LabelX, y, Width - LabelX * 2, 20, "(not attached: settings refused, see log)", "#FF4040"
+            );
         }
         else if (_spawner.BehaviorName != null)
         {
@@ -376,11 +378,15 @@ public class SpawnerSettingsGump : DynamicGump
     private bool SaveBehavior(Mobile from, RelayInfo info)
     {
         var name = info.GetTextEntry(TextId_BehaviorName)?.Trim();
-        var settings = _behaviorSettingsEditable
-            ? info.GetTextEntry(TextId_BehaviorSettings)?.Trim()
-            : _renderedBehaviorSettings;
 
-        if (name == null || settings == null || name == _renderedBehaviorName && settings == _renderedBehaviorSettings)
+        // Judged against what is stored, not what was drawn: re-saving refused text tries it again, and typing the
+        // stored values back changes nothing. A read-only settings field keeps the stored settings.
+        var storedName = _spawner.BehaviorName?.Trim() ?? "";
+        var storedSettings = _spawner.BehaviorSettings?.Trim() ?? "";
+        var settings = _behaviorSettingsEditable ? info.GetTextEntry(TextId_BehaviorSettings)?.Trim() : storedSettings;
+
+        if (name == null || settings == null
+            || string.Equals(name, storedName, StringComparison.OrdinalIgnoreCase) && settings == storedSettings)
         {
             return true;
         }

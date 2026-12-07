@@ -228,7 +228,11 @@ another spawner. Code is in `Behaviors/` and `Core/ModernSpawner.Behavior.cs`; t
     `modernSpawner.access.attachBehavior`, refuses an unknown name or settings the behaviour rejects, and
     changes nothing until a fresh instance has accepted the settings. It is audited (`SpawnerAudit`).
   - Import (DTO and own JSON) and dupe use `SetBehaviorFromImport`: an unknown name is kept and logged and
-    the spawner runs without an instance (`(missing)` in the gump), and settings over the cap are cut.
+    the spawner runs without an instance (`(missing)` in the gump; `(not attached: settings refused, see log)`
+    when the name is registered but its settings were refused), and settings over the cap are cut. The name is
+    stored in its registered spelling. An import stores the name and settings before it imports any script
+    (`StoreBehaviorFromImport`) and attaches after (`AttachImportedBehavior`), so scripts compile against the
+    behaviour's functions.
   - On world load the instance attaches in `OnWorldLoaded`, after every item exists, so settings that name
     other spawners resolve whatever order they were read in.
   - Run-time progress is not saved. A behaviour starts clean on every attach; one that needs saved state
@@ -250,6 +254,8 @@ another spawner. Code is in `Behaviors/` and `Core/ModernSpawner.Behavior.cs`; t
   settings (by serial, never by display name) in `OnAttached` and unsubscribes in `OnDetached`/`OnDeleted`;
   subscriptions are not saved. Deleting a spawner removes its spawns without a death, so a behaviour that
   waits on another spawner also needs its own timeout or check: the gauntlet checks every 10 seconds while a
-  stage is live.
+  stage is live. Serials are shard-local: settings that hold them travel through export and import unchanged,
+  so after a cross-shard import, or after the referenced spawners are re-created, they must be re-entered, as a
+  serial may now name a different spawner. The gauntlet logs each boss it resolves on attach.
 - **`FillSubgroup(subgroup)`** spawns every enabled entry of a subgroup up to its maximum. It is manual: no gate,
   no deadlines, no before/after-spawn script. It returns the number placed.

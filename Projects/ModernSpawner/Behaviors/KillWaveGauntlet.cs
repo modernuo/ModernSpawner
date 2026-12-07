@@ -96,7 +96,7 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
     public int Waves => _waves;
 
     /// <summary>How many boss spawners were found on attach.</summary>
-    public int BossCount => _bosses.Length;
+    internal int BossCount => _bosses.Length;
 
     public override bool TryConfigure(BehaviorSettings settings, out string error)
     {
@@ -135,7 +135,9 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
     public override void OnAttached()
     {
         var serials = _bossSerials ?? [];
-        var bosses = new ModernSpawner[serials.Length];
+
+        // Held as it grows, so Teardown removes exactly what was subscribed even if the loop throws midway.
+        var bosses = _bosses = new ModernSpawner[serials.Length];
         var count = 0;
 
         for (var i = 0; i < serials.Length; i++)
@@ -144,8 +146,16 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
             // controller itself is refused by TryConfigure; it is dropped here too in case it was not set then.
             if (World.FindItem(serials[i]) is ModernSpawner { Deleted: false } boss && boss != Spawner)
             {
-                boss.SpawnedDeath += OnBossDeath;
                 bosses[count++] = boss;
+                boss.SpawnedDeath += OnBossDeath;
+
+                // Serials are shard-local, so after a cross-shard import one may now name a different spawner.
+                Logger.Warning(
+                    "Gauntlet on spawner {Serial} resolved boss {Boss} at {Location}; check it is the intended spawner",
+                    Spawner.Serial,
+                    serials[i],
+                    boss.Location
+                );
             }
             else
             {
@@ -157,7 +167,10 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
             }
         }
 
-        _bosses = count == bosses.Length ? bosses : bosses[..count];
+        if (count != bosses.Length)
+        {
+            _bosses = bosses[..count];
+        }
 
         // Progress is not saved, so whatever a previous run left alive is cleared rather than half-resumed.
         var entries = Spawner.ModernEntries;
@@ -356,7 +369,10 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
 
         for (var i = 0; i < _bosses.Length; i++)
         {
-            _bosses[i].SpawnedDeath -= OnBossDeath;
+            if (_bosses[i] != null)
+            {
+                _bosses[i].SpawnedDeath -= OnBossDeath;
+            }
         }
 
         _bosses = [];

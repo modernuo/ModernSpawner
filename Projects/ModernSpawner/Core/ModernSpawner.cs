@@ -229,7 +229,7 @@ public partial class ModernSpawner : Spawner
     private string _onAfterSpawnScriptEditor;
 
     /// <summary>
-    /// The name of the attached behaviour, or null. Kept even when no registered behaviour has it (D-e), so
+    /// The name of the attached behaviour, or null. Kept even when no registered behaviour has it, so
     /// scripts compile against it and a later build that has it attaches again. Set through
     /// <see cref="TrySetBehavior" />.
     /// </summary>
@@ -1487,7 +1487,7 @@ public partial class ModernSpawner : Spawner
             // be cleared after registration and must not leave a stale entry behind.
             TriggerSystem.Instance.DeactivateTriggers(this);
 
-            // D-g: a deleted spawner's behaviour gets OnDeleted in place of OnDetached.
+            // A deleted spawner's behaviour gets OnDeleted in place of OnDetached.
             DetachBehavior(BehaviorCallback.Deleted);
         }
     }

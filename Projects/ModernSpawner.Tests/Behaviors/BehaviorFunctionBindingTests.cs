@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Scripting.Expressions;
 using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Engines.ModernSpawner.Serialization;
 using Xunit;
 
 namespace Server.Engines.ModernSpawner.Tests.Behaviors;
@@ -124,8 +126,124 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
         var frame = Frame();
 
         var error = Assert.Throws<ScriptActionError>(() => boom.Invoke(frame, []));
-        Assert.Equal("boom", error.Message);
+        Assert.Equal("'boom': boom", error.Message);
     }
+
+    [Fact]
+    public void Binding_FunctionThrows_NamesFunctionOnEveryCall()
+    {
+        Assert.True(SpawnerBehaviors.TryGet("TestWaves", out var info));
+        Assert.True(info.TryGetFunction("boom", out var boom));
+        _spawner.SetBehaviorFromImport("TestWaves", null);
+        var frame = Frame();
+
+        // The log is rate-limited but the failure is not: each call still carries the function's name.
+        for (var i = 0; i < 3; i++)
+        {
+            var error = Assert.Throws<ScriptActionError>(() => boom.Invoke(frame, []));
+            Assert.Equal("'boom': boom", error.Message);
+        }
+    }
+
+    [Fact]
+    public void Import_Dto_BehaviorFunctionInScript_NotReportedInvalid()
+    {
+        var broadcast = BeginBroadcastCapture();
+        try
+        {
+            var dto = new ModernSpawnerDto
+            {
+                Guid = Guid.NewGuid(),
+                Location = new Point3D(1500, 1500, 0),
+                Map = Map.Felucca,
+                Count = 1,
+                MinDelay = TimeSpan.FromMinutes(5),
+                MaxDelay = TimeSpan.FromMinutes(10),
+                Entries = [],
+                OnActivateScript = "bump()",
+                BehaviorName = "testwaves"
+            };
+
+            var loaded = (ModernSpawner)dto.ToSpawner();
+            try
+            {
+                Assert.Empty(broadcast);
+                Assert.Equal("TestWaves", loaded.BehaviorName);
+                Assert.IsType<TestWaves>(loaded.Behavior);
+            }
+            finally
+            {
+                loaded.Delete();
+            }
+        }
+        finally
+        {
+            EndBroadcastCapture();
+        }
+    }
+
+    [Fact]
+    public void Import_OwnJson_BehaviorFunctionInScript_NotReportedInvalid()
+    {
+        var source = new ModernSpawner();
+        string json;
+        try
+        {
+            source.SetBehaviorFromImport("TestWaves", null);
+            source.SetScriptFromImport(SpawnerScriptHook.Activate, "bump()", null);
+            source.MoveToWorld(new Point3D(1500, 1500, 0), Map.Felucca);
+            json = SpawnerJsonExporter.ToJson(source);
+        }
+        finally
+        {
+            source.Delete();
+        }
+
+        var broadcast = BeginBroadcastCapture();
+        try
+        {
+            var created = SpawnerJsonImporter.CreateSpawner(SpawnerJsonImporter.FromJson(json), Map.Felucca);
+            var target = new ModernSpawner();
+            try
+            {
+                SpawnerJsonImporter.ConfigureSpawner(target, SpawnerJsonImporter.FromJson(json));
+
+                Assert.Empty(broadcast);
+                Assert.IsType<TestWaves>(created.Behavior);
+                Assert.IsType<TestWaves>(target.Behavior);
+            }
+            finally
+            {
+                created.Delete();
+                target.Delete();
+            }
+        }
+        finally
+        {
+            EndBroadcastCapture();
+        }
+    }
+
+    [Fact]
+    public void SetBehaviorFromImport_KeepsRegisteredSpelling()
+    {
+        _spawner.SetBehaviorFromImport("  testwaves ", null);
+
+        Assert.Equal("TestWaves", _spawner.BehaviorName);
+        Assert.IsType<TestWaves>(_spawner.Behavior);
+    }
+
+    private static List<string> BeginBroadcastCapture()
+    {
+        var lines = new List<string>();
+        ModernSpawnerAccess.SetForTests();
+        ScriptFailureBroadcast.ResetForTests();
+        ScriptFailureBroadcast.TestSink = lines.Add;
+        ScriptFailureBroadcast.Clock = static () => 1_000_000;
+        return lines;
+    }
+
+    private static void EndBroadcastCapture() => ScriptFailureBroadcast.ResetForTests();
 
     [Fact]
     public void Binding_BehaviorNotAttached_ScriptFails()

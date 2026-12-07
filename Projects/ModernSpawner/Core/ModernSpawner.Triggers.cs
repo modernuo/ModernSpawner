@@ -619,7 +619,7 @@ public partial class ModernSpawner
     /// <param name="bypassDeadlines">Whether the cycle ignores per-entry deadlines.</param>
     /// <param name="triggered">
     /// Whether an event bought the cycle (a queued slot or a run-now request), so the behaviour's
-    /// <see cref="Behaviors.SpawnerBehavior.OnTriggered" /> follows it, vetoed or not (D-g).
+    /// <see cref="Behaviors.SpawnerBehavior.OnTriggered" /> follows it, vetoed or not.
     /// </param>
     /// <returns>True when the cycle ran.</returns>
     private bool RunCycleCore(Mobile triggeringMobile, bool bypassDeadlines, bool triggered)

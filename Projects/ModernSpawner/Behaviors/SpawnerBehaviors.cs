@@ -17,6 +17,9 @@ public static class SpawnerBehaviors
 {
     private static readonly ILogger Logger = LogFactory.GetLogger(typeof(SpawnerBehaviors));
 
+    /// <summary>How long a throwing script function stays quiet in the log after it is logged.</summary>
+    private const long ErrorLogIntervalMs = 60_000;
+
     private static readonly MethodInfo _createFunction =
         typeof(SpawnerBehaviors).GetMethod(nameof(CreateFunction), BindingFlags.NonPublic | BindingFlags.Static);
 
@@ -238,6 +241,10 @@ public static class SpawnerBehaviors
         var call = method.CreateDelegate<Func<T, ScriptFrame, ExpressionNode[], ScriptValue>>();
         var notAttached = $"'{fnName}': behaviour '{behaviorName}' is not attached";
 
+        // A function called every tick must not fill the log: the full exception goes out at most once a minute.
+        var logged = false;
+        var loggedAt = 0L;
+
         return (frame, args) =>
         {
             if (frame.Spawner?.Behavior is not T behavior)
@@ -252,14 +259,21 @@ public static class SpawnerBehaviors
             catch (Exception e) when (e is not (ScriptActionError or ScriptRuntimeError))
             {
                 // The script failure carries only the message; the exception itself goes to the log.
-                Logger.Error(
-                    e,
-                    "Script function '{Function}' of behaviour '{Behavior}' threw on spawner {Serial}",
-                    fnName,
-                    behaviorName,
-                    frame.Spawner.Serial
-                );
-                throw new ScriptActionError(e.Message);
+                var now = Core.TickCount;
+                if (!logged || now - loggedAt >= ErrorLogIntervalMs)
+                {
+                    logged = true;
+                    loggedAt = now;
+                    Logger.Error(
+                        e,
+                        "Script function '{Function}' of behaviour '{Behavior}' threw on spawner {Serial}",
+                        fnName,
+                        behaviorName,
+                        frame.Spawner.Serial
+                    );
+                }
+
+                throw new ScriptActionError($"'{fnName}': {e.Message}");
             }
         };
     }
