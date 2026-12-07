@@ -1,7 +1,7 @@
 # Architecture: the script language (D4)
 
-Tier 1, the language, is built. Tier 2, behaviours, is planned and described last. The design is
-the D4 design. The author's guide, with examples, is `../scripting.md`.
+Both tiers of the D4 design are built: Tier 1, the language (§1–§8), and Tier 2, C# behaviours (§9). The
+author's guide, with examples, is `../scripting.md`.
 
 Part of the [architecture](README.md).
 
@@ -14,7 +14,9 @@ engine; `Scripting/Expressions/` is the lexer, the expression parser and the nod
 - **Compile** (`ScriptCompiler`, `StatementParser`, `Binder`): lex, parse, bind roots, functions and
   property paths, and enforce purity and the per-hook rules. A source compiles once into an immutable
   `CompiledScript` (`Source`, `Kind`, `Errors` with line and column, `IsValid`), held in a static cache
-  keyed by `(kind, behaviorName, source)`; `behaviorName` is always null until Tier 2.
+  keyed by `(kind, behaviorName, source)`. Spawner and entry scripts compile with their spawner's
+  `BehaviorName`, so a behaviour's functions bind like built-ins (§9); trigger `when:` sources compile with
+  null.
 - **Run** (`ScriptRunner`, `ScriptFrame`): a pooled frame (11 deep, 32 locals) carries the roots and the
   locals. `ScriptRunner.Run` catches everything; failures are logged with spawner serial, hook and
   line:column.
@@ -193,12 +195,61 @@ apply-from-file and the file manager's imports (with the staff member and the fi
 - `when:` and spawn scripts allocate nothing per run, and a test proves it. Known gap: enum and decimal
   property writes still box.
 
-## 9. Tier 2: behaviours (planned)
+## 9. Tier 2: behaviours
 
-A `SpawnerBehavior` abstract class with virtual callbacks (`OnAttached`, `OnDetached`, `OnStarted`,
-`OnStopped`, `OnSpawned`, `OnSpawnedDeath`, `OnTriggered`, `OnDeleted`), declared with
-`[SpawnerBehavior("Name", "summary")]` and found by a one-time scan at `Configure()`. A spawner has one
-optional `BehaviorName`. A behaviour exposes script functions statically with `[ScriptFunction]`, bound at
-compile time; the compile cache key and the frame slot already carry `behaviorName`, currently always null.
-Cross-spawner actions belong here, reaching other spawners through saved references and never by display
-name.
+Developer-written C# for what scripts deliberately cannot express: encounter logic and anything that reaches
+another spawner. Code is in `Behaviors/` and `Core/ModernSpawner.Behavior.cs`; the sample,
+`Behaviors/KillWaveGauntlet.cs`, is the template for writing one, and its class comment is its documentation.
+
+- **Declaring one.** A public, non-abstract `SpawnerBehavior` subclass with a parameterless constructor and
+  `[SpawnerBehavior("Name", "one-line summary")]`. `SpawnerBehaviors.Configure()` scans the loaded assemblies
+  once at startup, builds a compiled factory per type, and refuses (with a logged error) a duplicate name or a
+  type it cannot construct. Names are case-insensitive for lookup and stored in their declared spelling.
+- **Callbacks**, all empty by default: `TryConfigure(settings, out error)`, `OnAttached`, `OnDetached`,
+  `OnStarted`, `OnStopped`, `OnSpawned(entry, spawned)`, `OnSpawnedDeath(entry, spawned, killer)`,
+  `OnTriggered(trigMob)`, `OnDeleted`.
+  - Each runs after the Tier-1 script for the same hook. `OnSpawned` does not run for action entries, which
+    spawn nothing.
+  - `OnTriggered` runs once per trigger-fired cycle, after the cycle body, even when a before-spawn script
+    vetoed the cycle. A controller can therefore keep `cancel()` as its before-spawn script and use its
+    trigger only as a start signal.
+  - On delete only `OnDeleted` runs, never `OnDetached`. A running spawner's delete also stops it, so
+    `OnStopped` comes first, as the Deactivate script does.
+  - Every callback is guarded. The spawner captures the instance before the Tier-1 script runs, skips the
+    callback if the behaviour changed meanwhile, and nulls `Behavior` before calling `OnDetached` or
+    `OnDeleted`. A throwing callback is logged at most once a minute per callback and never breaks the
+    spawner. A callback that fails in `OnAttached` leaves the instance attached: callbacks are isolated, not
+    transactional.
+- **Attaching.** A spawner has `BehaviorName` and `BehaviorSettings`, two strings saved with `[SaveFlag]`, so a
+  spawner without a behaviour writes no bytes for them.
+  - The settings are ModernUO `Name Value` pairs (`BehaviorSettings`, at most 512 characters). The behaviour
+    parses them once in `TryConfigure`, on attach, load or edit.
+  - `TrySetBehavior(name, settings, editor, out error)` is the checked setter. It needs
+    `modernSpawner.access.attachBehavior`, refuses an unknown name or settings the behaviour rejects, and
+    changes nothing until a fresh instance has accepted the settings. It is audited (`SpawnerAudit`).
+  - Import (DTO and own JSON) and dupe use `SetBehaviorFromImport`: an unknown name is kept and logged and
+    the spawner runs without an instance (`(missing)` in the gump), and settings over the cap are cut.
+  - On world load the instance attaches in `OnWorldLoaded`, after every item exists, so settings that name
+    other spawners resolve whatever order they were read in.
+  - Run-time progress is not saved. A behaviour starts clean on every attach; one that needs saved state
+    keeps it itself (`GenericPersistence`, or items it owns).
+- **Script functions.** A public instance method `ScriptValue Name(ScriptFrame frame, ExpressionNode[] args)`
+  with `[ScriptFunction("name", MinArgs, MaxArgs, Pure, Result)]`.
+  - It is registered per behaviour type at startup as an open-instance delegate, so there is no reflection
+    after `Configure()`. A function named like a built-in or an action is refused.
+  - A script compiles with its spawner's `BehaviorName`, so these bind at compile time like built-ins and run
+    on `frame.Spawner.Behavior`. Purity is enforced as for any function: impure ones are refused in
+    conditions.
+  - Changing the behaviour recompiles the spawner's scripts. A script that calls a function the new
+    behaviour lacks becomes inert with an `unknown function` error.
+  - A function that throws fails the script like a failing action, and the exception is logged.
+  - Trigger `when:` sources compile without a behaviour and see built-ins only. Refreshing them on a
+    behaviour change is a follow-up.
+- **Reaching other spawners.** `ModernSpawner.SpawnedDeath` is raised on every spawned death, after the entry
+  death script and the behaviour's `OnSpawnedDeath`. A behaviour subscribes to the spawners it names in its
+  settings (by serial, never by display name) in `OnAttached` and unsubscribes in `OnDetached`/`OnDeleted`;
+  subscriptions are not saved. Deleting a spawner removes its spawns without a death, so a behaviour that
+  waits on another spawner also needs its own timeout or check: the gauntlet checks every 10 seconds while a
+  stage is live.
+- **`FillSubgroup(subgroup)`** spawns every enabled entry of a subgroup up to its maximum. It is manual: no gate,
+  no deadlines, no before/after-spawn script. It returns the number placed.

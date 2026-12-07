@@ -12,6 +12,7 @@ the release criteria.
 - Sequential and Group spawn cycles with hold/advance/reset
 - Triggers: proximity, speech, kill, skill, game-time and wall-clock windows, external
 - One compiled script language for spawner and entry hooks and entry conditions
+- C# behaviours attached by name for encounter logic that spans spawners, with a kill-wave gauntlet sample
 - Named positioning rules on top of ModernUO's own positioning
 - Loot templates loaded from data files
 - Import of XmlSpawner `.xml` saves with a migration report
