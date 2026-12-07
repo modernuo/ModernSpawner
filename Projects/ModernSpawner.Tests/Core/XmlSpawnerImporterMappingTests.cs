@@ -73,6 +73,63 @@ public class XmlSpawnerImporterMappingTests
     }
 
     [Fact]
+    public void RegionName_MapsToSpawnRegion()
+    {
+        var region = new Regions.BaseRegion("ImporterMappingTest_Region", Map.Felucca, 50, new Rectangle3D(1600, 1500, -10, 6, 6, 30));
+        region.Register();
+        try
+        {
+            var (spawner, _) = Import("<RegionName>ImporterMappingTest_Region</RegionName>");
+            try
+            {
+                Assert.Equal("ImporterMappingTest_Region", spawner.SpawnRegionName);
+                Assert.Same(region, spawner.SpawnRegion);
+            }
+            finally
+            {
+                spawner.Delete();
+            }
+        }
+        finally
+        {
+            region.Unregister();
+        }
+    }
+
+    [Fact]
+    public void RegionName_Unknown_IsKeptAndReported_NotStopped()
+    {
+        var (spawner, result) = Import("<RegionName>ImporterMappingTest_NoSuchRegion</RegionName>");
+        try
+        {
+            Assert.Equal("ImporterMappingTest_NoSuchRegion", spawner.SpawnRegionName);
+            Assert.Null(spawner.SpawnRegion);
+            Assert.Equal(0, result.Stopped);
+            Assert.Contains(result.Notes, n => n.Contains("ImporterMappingTest_NoSuchRegion"));
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("True", true)]
+    [InlineData("False", false)]
+    public void IsHomeRangeRelative_MapsToSpawnLocationIsHome(string text, bool expected)
+    {
+        var (spawner, _) = Import($"<IsHomeRangeRelative>{text}</IsHomeRangeRelative>");
+        try
+        {
+            Assert.Equal(expected, spawner.SpawnLocationIsHome);
+        }
+        finally
+        {
+            spawner.Delete();
+        }
+    }
+
+    [Fact]
     public void MinMaxRefractory_MapToRefractoryMinMax_AsMinutes()
     {
         var (spawner, _) = Import("<MinRefractory>2</MinRefractory><MaxRefractory>5</MaxRefractory>");

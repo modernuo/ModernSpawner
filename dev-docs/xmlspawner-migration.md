@@ -77,7 +77,7 @@ no report line; each one is a gap in §8.
 | `Map`, `CentreX/Y/Z` | map, location | implemented: copied. An unknown map or `Internal` fails that spawner |
 | `X`, `Y`, `Width`, `Height` | `SpawnBounds` | implemented when `Width` and `Height` are both above 0: a rectangle from `X`,`Y` covering every Z. Otherwise no bounds are set and `Range` applies |
 | `Range` | `HomeRange` | implemented only when there are no bounds: it becomes the spawn radius, and `WalkingRange` follows it. XmlSpawner's `HomeRange` was the creature's `RangeHome` (`XmlSpawner.cs:8604`), not the spawn area |
-| `IsHomeRangeRelative` | — | not read (§8) |
+| `IsHomeRangeRelative` | `SpawnLocationIsHome` | implemented: `True` makes each creature's home where it spawned, `False` the spawner |
 | `MaxCount` | `Count` | implemented: copied. It is also the default `MX=` for an entry that has none |
 | `MinDelay`, `MaxDelay`, `DelayInSec` | `MinDelay`, `MaxDelay` | implemented: minutes, or seconds when `DelayInSec` is `True` |
 | `Team` | `Team` | implemented: copied |
@@ -100,7 +100,7 @@ no report line; each one is a gap in §8.
 | `DespawnTime` (hours) | — | not read (§8) |
 | `ExternalTriggering` | — | not read (§8) |
 | `SpawnOnTrigger` | `MaxPendingCycles`, `mode:tick` | implemented: `False` → `MaxPendingCycles = 1` and `mode:tick` on every event trigger, deferring the accepted event to the next tick; `True` or absent → `MaxPendingCycles = 0`, XmlSpawner's run-now-or-drop |
-| `RegionName` | — | not read (§8) |
+| `RegionName` | `SpawnRegionName` | implemented: spawns land in the named region instead of the bounds, and each creature's home is its spawn point. A name not found on the spawner's map is kept and reported; the spawner uses its bounds until the region exists, and is not stopped |
 | `PlayerPropertyName` | the event trigger's `when:` (§5.2) | implemented. An untranslatable test stops the spawner (§4.1) and the trigger is migrated without it |
 | `ItemTriggerName`, `NoItemTriggerName` | joined into the same `when:` as `carries(…)` (§5.2) | implemented, as `PlayerPropertyName` |
 | `ObjectPropertyItemName`, `ObjectPropertyName`, `SetPropertyItemName`, `MobTriggerName`, `MobPropertyName`, `PlayerTriggerName` | — | not read: no D2 trigger class expresses them (§8) |
@@ -304,10 +304,9 @@ This is the single list of what the importer does not do yet. §3 marks each col
 
 - **Re-import duplicates.** `UniqueId` is not read and nothing matches an imported spawner to an existing one, so
   importing the same file twice creates every spawner twice.
-- **Columns not read**, with no report line and no stop: `IsHomeRangeRelative` (`Range` always becomes the
-  `HomeRange` when the bounds are empty), `WayPoint`, `Amount`, `TriggerProbability` (every accepted trigger
+- **Columns not read**, with no report line and no stop: `WayPoint`, `Amount`, `TriggerProbability` (every accepted trigger
   fires), `AllowGhostTriggering`/`AllowNPCTriggering` (every trigger is players-only), `KillReset`, `TickReset`,
-  `DespawnTime`, `ExternalTriggering`, `RegionName`, `InContainer`/`ContainerX/Y/Z`, and the property and
+  `DespawnTime`, `ExternalTriggering`, `InContainer`/`ContainerX/Y/Z`, and the property and
   mobile trigger columns (`ObjectPropertyItemName`, `ObjectPropertyName`, `SetPropertyItemName`,
   `MobTriggerName`, `MobPropertyName`, `PlayerTriggerName`). A spawner that relied on `MobTriggerName` or
   `PlayerTriggerName` therefore imports running and fires for any player.

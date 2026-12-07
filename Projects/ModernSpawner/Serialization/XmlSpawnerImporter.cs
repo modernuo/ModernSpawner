@@ -215,6 +215,8 @@ public static class XmlSpawnerImporter
         var isGroup = bool.Parse(GetText(point["IsGroup"], "False"));
         var isRunning = bool.Parse(GetText(point["IsRunning"], "True"));
         var sequentialSpawn = ParseInt(GetText(point["SequentialSpawning"], "-1"));
+        var isHomeRangeRelative = bool.Parse(GetText(point["IsHomeRangeRelative"], "False"));
+        var regionName = GetText(point["RegionName"], null);
 
         // Parse proximity/speech/property triggers
         var proximityRange = ParseInt(GetText(point["ProximityRange"], "-1"));
@@ -257,7 +259,8 @@ public static class XmlSpawnerImporter
             Group = isGroup,
             CycleMode = cycleMode,
             CurrentSubgroup = sequentialSpawn > 0 ? sequentialSpawn : 0,
-            MaxPendingCycles = spawnOnTrigger ? 0 : 1
+            MaxPendingCycles = spawnOnTrigger ? 0 : 1,
+            SpawnLocationIsHome = isHomeRangeRelative
         };
 
         if (minRefractory > 0 || maxRefractory > 0)
@@ -286,6 +289,16 @@ public static class XmlSpawnerImporter
         else
         {
             spawner.HomeRange = range;
+        }
+
+        // After MoveToWorld: a region name is looked up on the spawner's map.
+        if (!string.IsNullOrWhiteSpace(regionName))
+        {
+            spawner.SpawnRegionName = regionName;
+            if (spawner.SpawnRegion == null)
+            {
+                notes?.Add($"Spawn region '{spawner.SpawnRegionName}' was not found on {map}; the spawner spawns in its bounds until it exists.");
+            }
         }
 
         var pieces = new List<XmlUntranslated>();
