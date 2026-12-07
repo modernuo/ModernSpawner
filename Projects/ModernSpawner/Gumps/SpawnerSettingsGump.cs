@@ -249,7 +249,7 @@ public class SpawnerSettingsGump : DynamicGump
 
         if (_spawner.SpawnRegion != null)
         {
-            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, "Random spawns use the region; the home range is unused.", "#A0A0A0");
+            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, "Spawns land in the region; home range sets wander range.", "#A0A0A0");
         }
         else if (_spawner.SpawnRegionName != null)
         {

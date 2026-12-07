@@ -103,6 +103,22 @@ public sealed class SettingsGumpRegionTests : IDisposable
         Assert.Null(gm.FindGump<SpawnerSettingsGump>());
     }
 
+    [Fact]
+    public void Build_ResolvedRegion_SaysHomeRangeStillSetsWanderRange()
+    {
+        // The home range still sets each creature's wander range and the box-shaped rules, so the gump must not call
+        // it unused.
+        AddRegion("SettingsGumpRegionTests_Status");
+        var spawner = Place();
+        spawner.SpawnRegionName = "SettingsGumpRegionTests_Status";
+
+        var layout = GumpLayout.Compile(new SpawnerSettingsGump(spawner));
+
+        Assert.DoesNotContain(layout.Elements, e => e.Text != null && e.Text.Contains("unused"));
+        Assert.Contains(layout.Elements, e => e.Text != null && e.Text.Contains("wander range"));
+        Assert.Empty(layout.FindProblems());
+    }
+
     private void AddRegion(string name)
     {
         var region = new BaseRegion(name, Map.Felucca, 50, new Rectangle3D(1600, 1500, -10, 6, 6, 30));

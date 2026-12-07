@@ -14,6 +14,9 @@ public partial class ModernSpawner
 {
     private static readonly ILogger RegionLogger = LogFactory.GetLogger(typeof(ModernSpawner));
 
+    /// <summary>Tests set this to capture the unresolved-region warning; it receives the error text.</summary>
+    internal static Action<string> RegionWarningTestSink { get; set; }
+
     // How long a spawn region name that does not resolve waits before it is looked up again: regions can be
     // registered after world load, and a lookup is a scan of every region.
     private const long RegionRetryMs = 60_000;
@@ -72,12 +75,21 @@ public partial class ModernSpawner
 
     private void ResolveSpawnRegion(bool logFailure)
     {
+        // A DTO import or a dupe sets the name before the spawner is placed; the map change resolves it then, so
+        // there is nothing to report yet.
+        if (Map == null || Map == Map.Internal)
+        {
+            SetSpawnRegion(null);
+            return;
+        }
+
         BaseRegion region = null;
         if (_spawnRegionName != null && !TryResolveRegion(_spawnRegionName, Map, out region, out var error))
         {
             // Only a set name, a move or a load logs: the periodic retry would repeat the same line every minute.
             if (logFailure)
             {
+                RegionWarningTestSink?.Invoke(error);
                 RegionLogger.Warning("Spawner {Serial}: {Error} It spawns in its bounds until the region exists.", Serial, error);
             }
 
@@ -149,6 +161,10 @@ public partial class ModernSpawner
 
     protected override ReadOnlySpan<Rectangle3D> GetAllSpawnBounds() =>
         _spawnRegion != null ? _spawnRegion.Rectangles : base.GetAllSpawnBounds();
+
+    // BaseAI sends a deactivated creature back when it is out of bounds; anywhere in the region is in bounds.
+    public override bool IsInSpawnBounds(Point3D location) =>
+        _spawnRegion != null ? _spawnRegion.Contains(location) : base.IsInSpawnBounds(location);
 
     /// <summary>
     /// A uniformly random x,y inside the area this spawner spawns into, for the rules that search it for a spot:

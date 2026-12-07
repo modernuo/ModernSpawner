@@ -22,8 +22,13 @@ public sealed class SpawnRegionTests : IDisposable
     private readonly List<ModernSpawner> _spawners = [];
     private readonly List<Region> _regions = [];
 
+    private readonly List<string> _warnings = [];
+
+    public SpawnRegionTests() => ModernSpawner.RegionWarningTestSink = _warnings.Add;
+
     public void Dispose()
     {
+        ModernSpawner.RegionWarningTestSink = null;
         foreach (var spawner in _spawners)
         {
             spawner.RemoveSpawns();
@@ -187,6 +192,42 @@ public sealed class SpawnRegionTests : IDisposable
         var creature = (BaseCreature)SpawnOne(spawner);
 
         Assert.Equal(spawner.Location, creature.Home);
+    }
+
+    [Fact]
+    public void Region_IsInSpawnBounds_FollowsRegion()
+    {
+        // BaseAI asks this to decide whether a deactivated creature is sent back; a region spawn must count as home.
+        AddRegion("SpawnRegionTests_Bounds", AreaA);
+        var spawner = Place("SpawnRegionTests_Bounds");
+        var creature = SpawnOne(spawner);
+
+        Assert.True(spawner.IsInSpawnBounds(creature.Location));
+        Assert.False(spawner.IsInSpawnBounds(Home));
+    }
+
+    [Fact]
+    public void Region_SetBeforePlacing_LogsNothing()
+    {
+        // A DTO import or a dupe sets the name before the spawner is on a map; the map change resolves it.
+        AddRegion("SpawnRegionTests_Unplaced", AreaA);
+        var spawner = new ModernSpawner(1, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), 0, default, "Rabbit");
+        _spawners.Add(spawner);
+
+        spawner.SpawnRegionName = "SpawnRegionTests_Unplaced";
+        spawner.MoveToWorld(Home, Map.Felucca);
+
+        Assert.NotNull(spawner.SpawnRegion);
+        Assert.Empty(_warnings);
+    }
+
+    [Fact]
+    public void Region_UnknownOnMap_LogsOnce()
+    {
+        Place("SpawnRegionTests_Unknown_Logged");
+
+        var warning = Assert.Single(_warnings);
+        Assert.Contains("SpawnRegionTests_Unknown_Logged", warning);
     }
 
     [Fact]
