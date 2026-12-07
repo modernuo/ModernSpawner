@@ -5,13 +5,12 @@ Save formats, importers and exporters as built, and the single-DTO target (D5, D
 
 ## 1. As built (`Serialization/`, `Core/ModernSpawner.Dto.cs`, `Migration/`)
 
-Four formats:
+Three formats:
 
 | Format | Writer/Reader | Completeness |
 |---|---|---|
 | Binary world save | generator | complete; round trip tested (`Binary_RoundTrip_RebuildsSpawnedOverModernEntries`) |
-| ModernUO `SpawnerDto` JSON | `ModernSpawner.Dto.cs` | complete: base fields (base `Group` included), `List<ModernSpawnerEntry>` entries, scripts, options, the behaviour's name and settings, trigger definitions as `{ id, text }`, `maxPendingCycles`, the refractory range and cycle state; round trip tested, and `ToSpawner` registers the imported triggers. Runtime state — queued cycles, cooldowns, kill counts, `RefractoryUntil`, entry deadlines — is world-save only and never exported |
-| Own JSON `modernspawner/v1/spawner.json` | `SpawnerJsonExporter/Importer` | carries the behaviour (`behavior: { name, settings }`, omitted when none; a file without one keeps the spawner's own); drops 8 entry fields, cooldowns, and the D2 fields the DTO carries (`maxPendingCycles`, the refractory range, trigger definition ids — triggers are bare strings, so ids are minted fresh on import); property syntax unusable (V-1) |
+| ModernUO `SpawnerDto` JSON | `ModernSpawner.Dto.cs` | complete: the only export format, written and read by ModernUO's `[ExportSpawners`/`[ImportSpawners` and by our `[ExportModernSpawner`/`[ImportModernSpawners` and export/import gumps through `Serialization/SpawnerDtoFiles` (bare file names under `Exports/Spawners`, a JSON array of polymorphic `SpawnerDto`; `[ImportModernSpawners` always adds new spawners, where `[ImportSpawners` first replaces same-type spawners at the same spot; the gump's import applies a one-ModernSpawner file onto the open spawner with `ApplyDtoInPlace`); base fields (base `Group` included), `List<ModernSpawnerEntry>` entries, scripts, options, the behaviour's name and settings, trigger definitions as `{ id, text }`, `maxPendingCycles`, the refractory range and cycle state; round trip tested, and `ToSpawner` registers the imported triggers. Runtime state — queued cycles, cooldowns, kill counts, `RefractoryUntil`, entry deadlines — is world-save only and never exported |
 | XmlSpawner `.xml` | `XmlSpawnerImporter` (`<Spawns><Points>`; `[ImportXmlSpawners`), spawn strings through `Migration/XmlSpawnTranslator` | partial: translated or stopped (`xmlspawner-migration.md` §4) |
 
 ## 2. Target (D5, D6)
@@ -20,8 +19,11 @@ Four formats:
   (all entry fields), `triggers: List<{ id, text }>` (the pre-id shape, a bare definition string, still
   reads), `maxPendingCycles`, `refractoryMin`/`refractoryMax`, `cycleMode`, `currentSubgroup`,
   `sequentialResetTime/To`, `holdSequence`. `WhenWritingDefault` defaults handled with `ShouldSerialize`
-  modifiers like upstream `homeRange`. Own JSON removed with its gumps' import/export switched
-  to the DTO path.
+  modifiers like upstream `homeRange`.
+  Done: the own JSON format (`modernspawner/v1/spawner.json`) is removed and the commands and gumps read
+  and write the DTO; a file in the old shape is refused with a "re-export" message. `useSmartPositioning`,
+  `maxZDelta`, `maxPendingCycles` and the entry `spawnRange` are always written, because their defaults (true,
+  20, 1, -1) are not their types' defaults.
 - **Entry `Properties`** use ModernUO's `Name Value` syntax everywhere. `PropertyBuilderGump` emits it;
   `{min-max}` ranges become `target.Str = random(80, 120)` in the entry spawn script.
 - **Scripts** are plain strings in the DTO; there is no registry (`script-language.md`).

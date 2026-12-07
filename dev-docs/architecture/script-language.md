@@ -32,7 +32,7 @@ engine; `Scripting/Expressions/` is the lexer, the expression parser and the nod
 The six hooks (activate, deactivate, before-spawn, after-spawn, entry spawn, entry death) and every trigger
 `when:` run through `ScriptRunner`. Spawner hook sources are four plain `string` fields on `ModernSpawner`;
 entry sources are strings on the entry. There is no registry: a deleted spawner takes its scripts with it,
-and dupe, DTO and own-JSON carry them as strings. The compile cache is the only shared state, and it holds
+and dupe and the DTO carry them as strings. The compile cache is the only shared state, and it holds
 only immutable programs.
 
 ## 2. Grammar
@@ -227,7 +227,7 @@ another spawner. Code is in `Behaviors/` and `Core/ModernSpawner.Behavior.cs`; t
   - `TrySetBehavior(name, settings, editor, out error)` is the checked setter. It needs
     `modernSpawner.access.attachBehavior`, refuses an unknown name or settings the behaviour rejects, and
     changes nothing until a fresh instance has accepted the settings. It is audited (`SpawnerAudit`).
-  - Import (DTO and own JSON) and dupe use `SetBehaviorFromImport`: an unknown name is kept and logged and
+  - DTO import (new spawner or in-place apply) and dupe use `SetBehaviorFromImport`: an unknown name is kept and logged and
     the spawner runs without an instance (`(missing)` in the gump; `(not attached: settings refused, see log)`
     when the name is registered but its settings were refused), and settings over the cap are cut. The name is
     stored in its registered spelling. An import stores the name and settings before it imports any script

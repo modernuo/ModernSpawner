@@ -343,28 +343,6 @@ public sealed class SpawnerScriptStorageTests : IDisposable
         Assert.Contains(restored.Serial.ToString(), line);
     }
 
-    [Fact]
-    public void OwnJson_RoundTrip_CarriesSourcesAndEditors()
-    {
-        var gm = NewStaff(AccessLevel.GameMaster, "json");
-        var spawner = Place("Rabbit");
-        Assert.True(spawner.TrySetScript(SpawnerScriptHook.BeforeSpawn, "spawner.Notes = \"b\"", gm, out _));
-        Assert.True(spawner.ModernEntries[0].TrySetScript(EntryScriptHook.Spawn, "target.Name = \"s\"", gm, out _));
-        Assert.True(spawner.ModernEntries[0].TrySetScript(EntryScriptHook.Death, "target.Name = \"k\"", gm, out _));
-
-        var data = SpawnerJsonImporter.FromJson(SpawnerJsonExporter.ToJson(spawner));
-        var restored = SpawnerJsonImporter.CreateSpawner(data, Map.Felucca);
-        _spawners.Add(restored);
-
-        Assert.Equal("spawner.Notes = \"b\"", restored.GetScriptSource(SpawnerScriptHook.BeforeSpawn));
-        Assert.Equal($"import:{EditorOf(gm)}", restored.GetScriptEditor(SpawnerScriptHook.BeforeSpawn));
-        var entry = restored.ModernEntries[0];
-        Assert.Equal("target.Name = \"s\"", entry.GetScriptSource(EntryScriptHook.Spawn));
-        Assert.Equal("target.Name = \"k\"", entry.GetScriptSource(EntryScriptHook.Death));
-        Assert.Equal($"import:{EditorOf(gm)}", entry.GetScriptEditor(EntryScriptHook.Spawn));
-        Assert.Equal($"import:{EditorOf(gm)}", entry.GetScriptEditor(EntryScriptHook.Death));
-    }
-
     [Theory]
     [InlineData(null, "import")]
     [InlineData("", "import")]
@@ -374,31 +352,6 @@ public sealed class SpawnerScriptStorageTests : IDisposable
     public void ImportedEditor_IsMarkedAsAnImport(string fileEditor, string stored)
     {
         Assert.Equal(stored, ScriptEditing.ImportedEditor(fileEditor));
-    }
-
-    [Fact]
-    public void ApplyConfiguration_FromAFile_IsAudited()
-    {
-        var gm = NewStaff(AccessLevel.GameMaster, "applier");
-        var spawner = Place("Rabbit");
-        Directory.CreateDirectory(SpawnerFileManager.ExportRoot);
-        var name = $"ms-audit-{Guid.NewGuid():N}.json";
-        var path = Path.Combine(SpawnerFileManager.ExportRoot, name);
-        File.WriteAllText(path, """{ "name": "Audited Import" }""");
-        try
-        {
-            _lines.Clear();
-
-            SpawnerFileManager.ApplyConfiguration(spawner, name, gm);
-
-            var line = Assert.Single(_lines);
-            Assert.Contains("imported 1 spawner(s)", line);
-            Assert.Contains(name, line);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 
     [Fact]
@@ -437,19 +390,6 @@ public sealed class SpawnerScriptStorageTests : IDisposable
         var spawned = Assert.Single(spawner.Spawned).Key;
         Assert.Null(spawner.Notes);
         Assert.NotEqual("", ((Mobile)spawned).Name);
-
-        // Own JSON: an invalid script arrives inert too, with the editor the file recorded, marked as imported.
-        var data = new SpawnerExportData
-        {
-            Name = "json inert",
-            Location = new LocationData { X = Home.X, Y = Home.Y, Z = Home.Z, Map = Map.Felucca },
-            Scripts = new ScriptsData { OnBeforeSpawn = "spawner.Notes = ", OnBeforeSpawnEditor = "someone/0x1" }
-        };
-        var fromJson = SpawnerJsonImporter.CreateSpawner(data, Map.Felucca);
-        _spawners.Add(fromJson);
-        Assert.Equal("spawner.Notes = ", fromJson.GetScriptSource(SpawnerScriptHook.BeforeSpawn));
-        Assert.False(fromJson.GetScript(SpawnerScriptHook.BeforeSpawn).IsValid);
-        Assert.Equal("import:someone/0x1", fromJson.GetScriptEditor(SpawnerScriptHook.BeforeSpawn));
     }
 
     [Fact]
@@ -474,7 +414,7 @@ public sealed class SpawnerScriptStorageTests : IDisposable
 
         var relative = $"import-audit-{Guid.NewGuid():N}.json";
         var path = Path.Combine(Core.BaseDirectory, relative);
-        SpawnerJsonExporter.ToFile([source], path);
+        File.WriteAllText(path, SpawnerJsonSerializer.SerializeCompact(new List<SpawnerDto> { source.ToDto() }));
         try
         {
             var before = new HashSet<Item>(World.Items.Values);

@@ -122,7 +122,7 @@ Players never interact with it directly; they experience its output.
 | `player_relative` | Done | Receives the triggering mobile |
 | Region rule, `#ITEMID`/`#NOITEMID`, no-surface `*` | Not started: no region rule or `#ITEMID`/`#NOITEMID` (`tiles`/`notiles` filter tile ids); `*` correctly absent | Region rule yes; item-id filters yes; `*` no |
 | Row/column fill state | Not started: still a static dictionary keyed by serial | Stored on the spawner, reset on Reset/Delete |
-| `SpawnArea` vs `SpawnBounds` | Partial: the engine uses `SpawnBounds`; the own-JSON export models still say `SpawnArea` | One concept: `SpawnBounds` |
+| `SpawnArea` vs `SpawnBounds` | Done: `SpawnBounds` is the only bounds, in the engine and in the export | One concept: `SpawnBounds` |
 | `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner` | Not started: all three still exist | Removed; base positioning covers it |
 
 ### 5.5 Loot
@@ -138,12 +138,12 @@ Players never interact with it directly; they experience its output.
 
 | Feature | Status | v1 target |
 |---|---|---|
-| Binary world save | Partial: schemas in `Migrations/`, tool manifest in `.config/`; no binary save/load round-trip test | Tested; `Migrations/*.v0.json` generated; tool manifest in repo |
+| Binary world save | Done: schemas in `Migrations/`, tool manifest in `.config/`, save/load round trip tested (`Binary_RoundTrip_RebuildsSpawnedOverModernEntries`) | Tested; `Migrations/*.v0.json` generated; tool manifest in repo |
 | ModernUO DTO (`[ExportSpawners`/`[ImportSpawners`) | Done: round-trip tests cover entries, scripts, triggers and cycle state | Canonical, lossless (**D5**) |
-| Own JSON (`modernspawner/v1/spawner.json`) | Not started: still used by the commands and the file manager | Removed |
+| Own JSON (`modernspawner/v1/spawner.json`) | Done (Removed): the commands and gumps read and write the DTO; an old file is refused with a "re-export" message | Removed |
 | YAML script format | Done (Removed): scripts are strings in the DTO | Removed; scripts are strings in the DTO |
 | Entry `Properties` syntax | Partial: entries use ModernUO's `Properties`; the property builder still emits the `/`-separated syntax with `{min-max}` ranges | One syntax: ModernUO's `Name Value` pairs; random ranges move to entry scripts (**D6**) |
-| Export/import gump | Partial: file names are resolved under `Core.BaseDirectory` and rooted, `..` and subfolder names are rejected; the gump still writes own JSON, not the DTO path | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
+| Export/import gump | Done: writes and reads the DTO under `Core.BaseDirectory/Exports/Spawners`, rejecting rooted, `..` and subfolder names; import applies a one-ModernSpawner file onto the open spawner | Uses the DTO path, rooted under `Core.BaseDirectory`, rejects rooted/`..` names |
 
 ### 5.7 XmlSpawner migration
 
@@ -217,7 +217,7 @@ stated conditions.
 | **D3** | Skill trigger source | Upstream `SkillEvents.SkillUsed` hook (ModernUO #2636) | **Ruled** |
 | **D4** | Script language | Retire ModernSpawner's current `SET/Hits/100` command syntax (a copy of XmlSpawner's style, not XmlSpawner itself); add statements and actions on top of the existing, tested expression engine rather than writing a new engine | **Ruled and implemented (Tier 1)** |
 | **D4** Tier 2 | Behaviours | A C# `SpawnerBehavior` seam for cross-spawner actions and encounter logic that scripts deliberately cannot express; built: attach by name with `Name Value` settings, callbacks after the matching Tier-1 hook, compile-time bound script functions, the `SpawnedDeath` event for cross-spawner encounters, and the `KillWaveGauntlet` sample (`architecture/script-language.md` §9) | **Ruled and implemented** |
-| **D5** | Canonical export format | ModernUO `SpawnerDto`; own JSON and YAML removed; generalise upstream where needed | **Ruled** |
+| **D5** | Canonical export format | ModernUO `SpawnerDto`; own JSON and YAML removed; generalise upstream where needed | **Ruled and implemented** |
 | **D6** | Entry `Properties` syntax | ModernUO's `Name Value` pairs; ranges/expressions live in entry scripts | **Ruled** |
 | **D7** | Long-script authoring | External staff tool with an authenticated channel to the server (offline authoring alone is insufficient: staff have no box access). A structured, non-free-text gump representation of the expression language is a second option to explore. Gumps show read-only previews meanwhile | **Ruled** (direction); design pending |
 | **D8** | Gump access level | GameMaster | Open (default assumed) |

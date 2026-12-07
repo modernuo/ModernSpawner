@@ -183,44 +183,39 @@ public sealed class BehaviorFunctionBindingTests : IDisposable
     }
 
     [Fact]
-    public void Import_OwnJson_BehaviorFunctionInScript_NotReportedInvalid()
+    public void ApplyDtoInPlace_BehaviorFunctionInScripts_NotReportedInvalid()
     {
-        var source = new ModernSpawner();
-        string json;
+        var source = new ModernSpawner(1, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), 0, default, "Rabbit");
+        ModernSpawnerDto dto;
         try
         {
             source.SetBehaviorFromImport("TestWaves", null);
             source.SetScriptFromImport(SpawnerScriptHook.Activate, "bump()", null);
+            source.ModernEntries[0].SetScriptFromImport(EntryScriptHook.Spawn, "bump()", null);
             source.MoveToWorld(new Point3D(1500, 1500, 0), Map.Felucca);
-            json = SpawnerJsonExporter.ToJson(source);
+            dto = (ModernSpawnerDto)source.ToDto();
         }
         finally
         {
             source.Delete();
         }
 
+        var target = new ModernSpawner(1, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), 0, default, "Bird");
+        target.MoveToWorld(new Point3D(1510, 1500, 0), Map.Felucca);
         var broadcast = BeginBroadcastCapture();
         try
         {
-            var created = SpawnerJsonImporter.CreateSpawner(SpawnerJsonImporter.FromJson(json), Map.Felucca);
-            var target = new ModernSpawner();
-            try
-            {
-                SpawnerJsonImporter.ConfigureSpawner(target, SpawnerJsonImporter.FromJson(json));
+            target.ApplyDtoInPlace(dto);
 
-                Assert.Empty(broadcast);
-                Assert.IsType<TestWaves>(created.Behavior);
-                Assert.IsType<TestWaves>(target.Behavior);
-            }
-            finally
-            {
-                created.Delete();
-                target.Delete();
-            }
+            Assert.Empty(broadcast);
+            Assert.IsType<TestWaves>(target.Behavior);
+            Assert.True(target.GetScript(SpawnerScriptHook.Activate).IsValid);
+            Assert.True(target.ModernEntries[0].GetScript(EntryScriptHook.Spawn).IsValid);
         }
         finally
         {
             EndBroadcastCapture();
+            target.Delete();
         }
     }
 

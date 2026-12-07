@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Serialization;
+using Server.Engines.Spawners;
 using Server.Gumps;
 using Server.Network;
 
@@ -75,8 +77,8 @@ public class SpawnerExportGump : DynamicGump
         builder.AddTextEntry(104, y - 1, 243, 20, 0, TextId_FileName, _fileName ?? GenerateDefaultFileName());
         y += 28;
 
-        // Format description
-        builder.AddHtml(20, y, Width - 40, 20, "JSON: Universal format, works with most tools, strict syntax", "#808080");
+        // What the file is
+        builder.AddHtml(20, y, Width - 40, 20, "A ModernUO spawner file: readable by [ImportSpawners and [ImportModernSpawners", "#808080");
         y += 25;
 
         // Export button
@@ -113,7 +115,7 @@ public class SpawnerExportGump : DynamicGump
         builder.AddLabel(55, y + 3, 0x384, "List Exported Files");
 
         builder.AddButton(200, y, 0xFA5, 0xFA7, ButtonId_OpenFolder);
-        builder.AddLabel(235, y + 3, 0x384, $"Folder: {SpawnerFileManager.ExportDirectory}");
+        builder.AddLabel(235, y + 3, 0x384, $"Folder: {SpawnerDtoFiles.ExportDirectory}");
 
         // --- Footer Buttons ---
         builder.AddButton(20, Height - 35, 0xFAE, 0xFAF, ButtonId_Back);
@@ -181,21 +183,15 @@ public class SpawnerExportGump : DynamicGump
                     var fileNameEntry = info.GetTextEntry(TextId_FileName);
                     var fileName = fileNameEntry?.Trim() ?? GenerateDefaultFileName();
 
-                    // Add extension if not present
-                    if (!Path.HasExtension(fileName))
-                    {
-                        fileName += ".json";
-                    }
-
                     try
                     {
-                        var path = SpawnerFileManager.Export(_spawner, fileName);
+                        var path = SpawnerDtoFiles.Write([_spawner], fileName);
                         _lastExportPath = path;
                         from.SendMessage($"Spawner exported to: {path}");
                     }
                     catch (Exception ex)
                     {
-                        from.SendMessage($"Export failed: {ex.Message}");
+                        from.SendMessage(0x22, $"Export failed: {ex.Message}");
                     }
                     break;
                 }
@@ -209,7 +205,7 @@ public class SpawnerExportGump : DynamicGump
                 break;
 
             case ButtonId_OpenFolder:
-                from.SendMessage($"Export folder: {SpawnerFileManager.ExportRoot}");
+                from.SendMessage($"Export folder: {SpawnerDtoFiles.ExportRoot}");
                 break;
         }
 
@@ -224,7 +220,7 @@ public class SpawnerExportGump : DynamicGump
     {
         try
         {
-            var files = SpawnerFileManager.ListExportedFiles().ToList();
+            var files = SpawnerDtoFiles.ListFiles().ToList();
 
             if (files.Count == 0)
             {
@@ -235,10 +231,10 @@ public class SpawnerExportGump : DynamicGump
             from.SendMessage($"Found {files.Count} exported file(s):");
             foreach (var file in files.Take(10))
             {
-                var fileInfo = SpawnerFileManager.GetFileInfo(file);
-                if (fileInfo != null)
+                var fileInfo = SpawnerDtoFiles.GetFileInfo(file);
+                if (fileInfo?.IsValid == true)
                 {
-                    from.SendMessage($"  {file} ({fileInfo.Format}, {fileInfo.EntryCount} entries)");
+                    from.SendMessage($"  {file} ({fileInfo.SpawnerCount} spawner(s), first: {fileInfo.FirstSpawnerKind})");
                 }
                 else
                 {
@@ -284,7 +280,7 @@ public class SpawnerImportGump : DynamicGump
     {
         _spawner = spawner;
         _page = page;
-        _files = SpawnerFileManager.ListExportedFiles().ToList();
+        _files = SpawnerDtoFiles.ListFiles().ToList();
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
@@ -322,14 +318,14 @@ public class SpawnerImportGump : DynamicGump
 
             // Header
             builder.AddLabel(55, y, 0x384, "File");
-            builder.AddLabel(250, y, 0x384, "Format");
-            builder.AddLabel(320, y, 0x384, "Entries");
+            builder.AddLabel(250, y, 0x384, "Kind");
+            builder.AddLabel(320, y, 0x384, "Spawners");
             y += 22;
 
             for (var i = startIndex; i < endIndex; i++)
             {
                 var file = _files[i];
-                var fileInfo = SpawnerFileManager.GetFileInfo(file);
+                var fileInfo = SpawnerDtoFiles.GetFileInfo(file);
 
                 // Import button
                 builder.AddButton(20, y, 0xFA5, 0xFA7, ButtonId_ImportBase + i);
@@ -339,10 +335,10 @@ public class SpawnerImportGump : DynamicGump
                 builder.AddLabel(55, y + 3, fileInfo?.IsValid == true ? 0x384 : 33, displayName);
 
                 // Format
-                builder.AddLabel(250, y + 3, 0x384, fileInfo?.Format ?? "?");
+                builder.AddLabel(250, y + 3, 0x384, fileInfo?.FirstSpawnerKind ?? "?");
 
                 // Entry count
-                builder.AddLabel(320, y + 3, 0x384, $"{fileInfo?.EntryCount ?? 0}");
+                builder.AddLabel(320, y + 3, 0x384, $"{fileInfo?.SpawnerCount ?? 0}");
 
                 // Preview button
                 builder.AddButton(370, y, 0x15E1, 0x15E5, ButtonId_PreviewBase + i);
@@ -447,33 +443,53 @@ public class SpawnerImportGump : DynamicGump
 
     private void ImportFile(Mobile from, string fileName)
     {
+        string error = null;
+        if (!SpawnerDtoFiles.TryResolvePath(fileName, out var fullPath) ||
+            !SpawnerDtoFiles.TryRead(fullPath, out var dtos, out error))
+        {
+            from.SendMessage(0x22, $"Invalid file: {error ?? fileName}");
+            from.SendGump(new SpawnerImportGump(_spawner, _page));
+            return;
+        }
+
+        // Applying onto this spawner needs exactly one ModernSpawner; bulk files are for [ImportModernSpawners.
+        if (dtos.Count != 1 || dtos[0] is not ModernSpawnerDto dto)
+        {
+            from.SendMessage(0x22, $"Not applied: the file holds {dtos.Count} spawner(s) ({DescribeKinds(dtos)}); this needs exactly one ModernSpawner.");
+            from.SendGump(new SpawnerImportGump(_spawner, _page));
+            return;
+        }
+
         try
         {
-            // Validate first
-            if (!SpawnerFileManager.ValidateFile(fileName, out var error))
-            {
-                from.SendMessage($"Invalid file: {error}");
-                from.SendGump(new SpawnerImportGump(_spawner, _page));
-                return;
-            }
-
-            // Apply configuration
-            SpawnerFileManager.ApplyConfiguration(_spawner, fileName, from);
+            _spawner.ApplyDtoInPlace(dto);
+            SpawnerAudit.ImportRan(from, fullPath, 1);
             from.SendMessage($"Configuration imported from: {fileName}");
             from.SendGump(new SpawnerSettingsGump(_spawner));
         }
         catch (Exception ex)
         {
-            from.SendMessage($"Import failed: {ex.Message}");
+            from.SendMessage(0x22, $"Import failed: {ex.Message}");
             from.SendGump(new SpawnerImportGump(_spawner, _page));
         }
+    }
+
+    private static string DescribeKinds(List<SpawnerDto> dtos)
+    {
+        var kinds = new SortedSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < dtos.Count; i++)
+        {
+            kinds.Add(SpawnerDtoFiles.KindOf(dtos[i]));
+        }
+
+        return kinds.Count == 0 ? "none" : string.Join(", ", kinds);
     }
 
     private static void PreviewFile(Mobile from, string fileName)
     {
         try
         {
-            var fileInfo = SpawnerFileManager.GetFileInfo(fileName);
+            var fileInfo = SpawnerDtoFiles.GetFileInfo(fileName);
             if (fileInfo == null)
             {
                 from.SendMessage("Could not read file information.");
@@ -482,21 +498,14 @@ public class SpawnerImportGump : DynamicGump
 
             from.SendMessage("--- File Information ---");
             from.SendMessage($"Name: {fileInfo.FileName}");
-            from.SendMessage($"Format: {fileInfo.Format}");
             from.SendMessage($"Size: {fileInfo.FileSize} bytes");
             from.SendMessage($"Modified: {fileInfo.LastModified}");
+            from.SendMessage($"Spawners: {fileInfo.SpawnerCount}");
 
-            if (!string.IsNullOrEmpty(fileInfo.SpawnerName))
+            if (fileInfo.SpawnerCount > 0)
             {
-                from.SendMessage($"Spawner: {fileInfo.SpawnerName}");
+                from.SendMessage($"First: {fileInfo.FirstSpawnerName} ({fileInfo.FirstSpawnerKind}, {fileInfo.FirstSpawnerEntries} entries)");
             }
-
-            if (!string.IsNullOrEmpty(fileInfo.Location))
-            {
-                from.SendMessage($"Location: {fileInfo.Location}");
-            }
-
-            from.SendMessage($"Entries: {fileInfo.EntryCount}");
 
             if (!fileInfo.IsValid)
             {

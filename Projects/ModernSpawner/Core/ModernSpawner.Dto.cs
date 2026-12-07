@@ -80,6 +80,49 @@ public partial class ModernSpawner
         return exported;
     }
 
+    /// <summary>
+    /// Applies a DTO's configuration onto this live spawner, for the import gump. Serial, location, map, guid and
+    /// whether it is running stay this spawner's own; entries are replaced, so their spawns are removed.
+    /// </summary>
+    internal void ApplyDtoInPlace(ModernSpawnerDto dto)
+    {
+        // Not InitSpawn: it drops the spawned table without deleting what was spawned and forces the spawner on.
+        if (!string.IsNullOrEmpty(dto.Name))
+        {
+            Name = dto.Name;
+        }
+
+        Count = dto.Count;
+        MinDelay = dto.MinDelay;
+        MaxDelay = dto.MaxDelay;
+        Team = dto.Team;
+        Group = dto.Group;
+        WalkingRange = dto.WalkingRange;
+        SpawnLocationIsHome = dto.SpawnLocationIsHome;
+        SpawnPositionMode = dto.SpawnPositionMode;
+        MaxSpawnAttempts = dto.MaxSpawnAttempts;
+
+        if (dto.SpawnBounds != default)
+        {
+            SpawnBounds = dto.SpawnBounds;
+        }
+        else if (dto.HomeRange >= 0)
+        {
+            SpawnBounds = BoundsFromHomeRange(Location, dto.HomeRange);
+        }
+
+        RemoveAllEntries();
+        if (dto.Entries != null)
+        {
+            AdoptEntries(dto.Entries);
+        }
+
+        // Through the wrapper, so the replaced definitions' registrations and runtime state go with them.
+        ClearTriggerDefinitions();
+        ApplyModernDto(dto);
+        EnsureTriggersActive();
+    }
+
     /// <summary>Applies the ModernSpawner-specific DTO fields (import path).</summary>
     internal void ApplyModernDto(ModernSpawnerDto dto)
     {
@@ -191,6 +234,9 @@ public sealed record ModernSpawnerDto : SpawnerDto
     [JsonPropertyOrder(42)]
     public string OnAfterSpawnScriptEditor { get; init; }
 
+    // Always written: WhenWritingDefault would drop false, and reading the absent field brings back the true
+    // initializer that hand-written files rely on.
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonPropertyName("useSmartPositioning")]
     [JsonPropertyOrder(24)]
     public bool UseSmartPositioning { get; init; } = true;
@@ -199,6 +245,8 @@ public sealed record ModernSpawnerDto : SpawnerDto
     [JsonPropertyOrder(25)]
     public bool ReturnToSpawnOnIdle { get; init; }
 
+    // Always written, for the same reason as useSmartPositioning: 0 would be dropped and read back as 20.
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonPropertyName("maxZDelta")]
     [JsonPropertyOrder(26)]
     public int MaxZDelta { get; init; } = 20;
@@ -236,6 +284,8 @@ public sealed record ModernSpawnerDto : SpawnerDto
     public bool HoldSequence { get; init; }
 
     /// <summary>Queue bound for trigger-bought cycles; <c>0</c> means run-now-or-drop.</summary>
+    // Always written: 0 would be dropped and read back as 1.
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonPropertyName("maxPendingCycles")]
     [JsonPropertyOrder(36)]
     public int MaxPendingCycles { get; init; } = 1;

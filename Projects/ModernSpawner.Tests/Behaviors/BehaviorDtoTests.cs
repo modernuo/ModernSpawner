@@ -95,38 +95,20 @@ public sealed class BehaviorDtoTests : IDisposable
     }
 
     [Fact]
-    public void OwnJsonRoundTrip_KeepsBehavior()
+    public void ApplyDtoInPlace_ReplacesBehavior()
     {
         var spawner = Place();
         spawner.SetBehaviorFromImport(RecordingBehavior.Name, "waves 3");
+        var source = Place();
+        source.SetBehaviorFromImport(RecordingBehavior.Name, "waves 5");
 
-        var json = SpawnerJsonExporter.ToJson(spawner);
-        var loaded = Track(SpawnerJsonImporter.CreateSpawner(SpawnerJsonImporter.FromJson(json), Map.Felucca));
+        spawner.ApplyDtoInPlace((ModernSpawnerDto)source.ToDto());
+        Assert.Equal(5, Assert.IsType<RecordingBehavior>(spawner.Behavior).Waves);
 
-        Assert.Equal(RecordingBehavior.Name, loaded.BehaviorName);
-        Assert.Equal("waves 3", loaded.BehaviorSettings);
-        Assert.Equal(3, Assert.IsType<RecordingBehavior>(loaded.Behavior).Waves);
-    }
-
-    [Fact]
-    public void OwnJsonExport_NoBehavior_OmitsIt()
-    {
-        var json = SpawnerJsonExporter.ToJson(Place());
-
-        Assert.DoesNotContain("\"behavior\"", json);
-    }
-
-    [Fact]
-    public void OwnJsonConfigure_WithoutBehavior_KeepsTheSpawnersOwn()
-    {
-        var spawner = Place();
-        spawner.SetBehaviorFromImport(RecordingBehavior.Name, "waves 3");
-        var data = SpawnerJsonImporter.FromJson(SpawnerJsonExporter.ToJson(Place()));
-
-        SpawnerJsonImporter.ConfigureSpawner(spawner, data);
-
-        Assert.Equal(RecordingBehavior.Name, spawner.BehaviorName);
-        Assert.IsType<RecordingBehavior>(spawner.Behavior);
+        // The file is the whole configuration: one without a behaviour removes the spawner's.
+        spawner.ApplyDtoInPlace((ModernSpawnerDto)Place().ToDto());
+        Assert.Null(spawner.BehaviorName);
+        Assert.Null(spawner.Behavior);
     }
 
     private ModernSpawner RoundTrip(ModernSpawner spawner, out string json)
