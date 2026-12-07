@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Server.Engines.ModernSpawner.Positioning;
 
@@ -268,6 +269,14 @@ public class AbsolutePositioner : IPositioningRule
             return false;
         }
 
+        // Zero is the "no spot" result, so a rule aimed at it could never place anything.
+        if (coords == Point3D.Zero)
+        {
+            rule = null;
+            error = $"The {RuleName} rule cannot target 0,0,0.";
+            return false;
+        }
+
         rule = new Parsed(coords);
         return true;
     }
@@ -282,7 +291,7 @@ public class AbsolutePositioner : IPositioningRule
         {
             var map = context.Map;
 
-            if (map == null || map == Map.Internal || _coords == Point3D.Zero)
+            if (map == null || map == Map.Internal)
             {
                 return Point3D.Zero;
             }
@@ -341,7 +350,7 @@ public class FillPositioner : IPositioningRule
     public bool TryParse(string parameters, out ParsedPositioningRule rule, out string error)
     {
         var spacing = DefaultSpacing;
-        if (!string.IsNullOrEmpty(parameters) && (!int.TryParse(parameters, out spacing) || spacing < 1))
+        if (!string.IsNullOrEmpty(parameters) && (!int.TryParse(parameters, NumberStyles.Integer, CultureInfo.InvariantCulture, out spacing) || spacing < 1))
         {
             rule = null;
             error = $"The {RuleName} rule takes a spacing of 1 or more.";
@@ -378,7 +387,8 @@ public class FillPositioner : IPositioningRule
             var spawnerLoc = spawner.Location;
 
             var perLine = homeRange * 2 / _spacing + 1;
-            var cell = spawner.NextFillIndex(_axis) % (perLine * perLine);
+            // long: a staff-set HomeRange near ushort.MaxValue squares past int and would wrap to zero.
+            var cell = (int)(spawner.NextFillIndex(_axis) % ((long)perLine * perLine));
             var along = cell % perLine * _spacing - homeRange;
             var across = cell / perLine * _spacing - homeRange;
 

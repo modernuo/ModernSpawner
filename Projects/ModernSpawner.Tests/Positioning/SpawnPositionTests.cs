@@ -131,6 +131,22 @@ public sealed class SpawnPositionTests : IDisposable
         Assert.Equal(cell0, SpawnOne(first));
     }
 
+    [Theory]
+    [InlineData("row_fill")]
+    [InlineData("column_fill:1")]
+    public void Fill_HugeHomeRange_DoesNotThrow(string text)
+    {
+        var spawner = Place(Home, rule: text);
+        spawner.HomeRange = 65535;
+        Assert.True(PositioningRules.TryParse(text, out var rule, out _));
+        var entry = spawner.ModernEntries[0];
+
+        for (var i = 0; i < 3; i++)
+        {
+            rule.GetPosition(new PositioningContext(spawner, entry, null, Map.Felucca, null));
+        }
+    }
+
     /// <summary>A rule that counts how often it is parsed and run, and never finds a spot.</summary>
     private sealed class CountingRule : SimplePositioningRule
     {

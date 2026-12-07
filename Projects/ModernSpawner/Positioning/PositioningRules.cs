@@ -125,7 +125,7 @@ internal static class PositioningParameters
         var count = 0;
         var rest = parameters.AsSpan();
 
-        while (!rest.IsEmpty || count == 0)
+        while (true)
         {
             var comma = rest.IndexOf(',');
             var part = (comma < 0 ? rest : rest[..comma]).Trim();

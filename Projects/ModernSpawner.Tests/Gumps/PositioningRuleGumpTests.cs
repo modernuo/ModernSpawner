@@ -129,6 +129,22 @@ public sealed class PositioningRuleGumpTests : IDisposable
     }
 
     [Fact]
+    public void MainGump_UntouchedImportedRuleWithSpaces_IsLeftAloneSilently()
+    {
+        var spawner = Place(" row_fill:0 ");
+        var gm = NewConnectedGameMaster();
+        var messages = new List<string>();
+
+        ModernSpawnerGumpLayoutTests.WithRelay(
+            [(0, "rabbit"), (1, "1"), (2, "100"), (3, ""), (4, ""), (MainGumpRuleField, "row_fill:0")],
+            info => new ModernSpawnerGump(spawner).CreateArray(info, gm, messages.Add)
+        );
+
+        Assert.Equal(" row_fill:0 ", spawner.ModernEntries[0].PositioningRule);
+        Assert.DoesNotContain(messages, m => m.StartsWith("Positioning rule not saved: ", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void MainGump_EmptyRule_ClearsIt()
     {
         var spawner = Place("centered");

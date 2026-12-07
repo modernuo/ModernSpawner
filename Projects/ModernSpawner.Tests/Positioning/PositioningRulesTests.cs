@@ -276,6 +276,9 @@ public class PositioningRulesTests
     [InlineData("notiles:")]
     [InlineData("at_item:")]
     [InlineData("centered:5")]
+    [InlineData("relative:2,3,")]
+    [InlineData("absolute:0,0")]
+    [InlineData("absolute:0,0,0")]
     [InlineData("")]
     [InlineData(null)]
     public void Parse_RefusesBadParameters(string text)

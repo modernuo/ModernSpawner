@@ -361,7 +361,7 @@ internal static class ScriptGumpSave
             return true;
         }
 
-        if (rule == entry.PositioningRule)
+        if (rule == entry.PositioningRule?.Trim())
         {
             return true;
         }
