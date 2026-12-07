@@ -131,6 +131,19 @@ public sealed class SpawnPositionTests : IDisposable
         Assert.Equal(cell0, SpawnOne(first));
     }
 
+    [Fact]
+    public void AreaRules_SampleNonSquareSpawnBounds()
+    {
+        var spawner = Place(Home, rule: "tiles:0");
+        spawner.SpawnBounds = new Rectangle3D(Home.X + 10, Home.Y, Home.Z - 10, 8, 2, 20);
+
+        for (var i = 0; i < 20; i++)
+        {
+            var location = SpawnOne(spawner);
+            Assert.True(spawner.SpawnBounds.Contains(location), $"{location} is outside {spawner.SpawnBounds}");
+        }
+    }
+
     [Theory]
     [InlineData("row_fill")]
     [InlineData("column_fill:1")]

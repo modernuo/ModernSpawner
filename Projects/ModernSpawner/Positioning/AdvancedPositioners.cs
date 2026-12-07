@@ -471,15 +471,13 @@ public class TileFilterPositioner : IPositioningRule
                 return Point3D.Zero;
             }
 
-            var homeRange = spawner.HomeRange;
-            var spawnerLoc = spawner.Location;
-
             // Keeping to a few tile ids rejects more tries than avoiding a few, so it gets twice as many.
             var attempts = _include ? PositioningContext.MaxAttempts * 2 : PositioningContext.MaxAttempts;
             for (var i = 0; i < attempts; i++)
             {
-                var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-                var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
+                var point = spawner.RandomAreaPoint();
+                var x = point.X;
+                var y = point.Y;
 
                 var tileId = map.Tiles.GetLandTile(x, y).ID & TileData.MaxLandValue;
 
@@ -517,14 +515,12 @@ public class WaterOnlyPositioner : SimplePositioningRule
             return Point3D.Zero;
         }
 
-        var homeRange = spawner.HomeRange;
-        var spawnerLoc = spawner.Location;
-
         for (var i = 0; i < PositioningContext.MaxAttempts * 2; i++)
         {
-            var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var z = spawnerLoc.Z;
+            var point = spawner.RandomAreaPoint();
+            var x = point.X;
+            var y = point.Y;
+            var z = spawner.Z;
 
             if (IsWaterTile(map, x, y, ref z))
             {

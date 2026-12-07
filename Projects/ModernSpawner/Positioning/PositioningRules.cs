@@ -204,13 +204,11 @@ public class NearWaterRule : SimplePositioningRule
             return Point3D.Zero;
         }
 
-        var homeRange = spawner.HomeRange;
-        var spawnerLoc = spawner.Location;
-
         for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
-            var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
+            var point = spawner.RandomAreaPoint();
+            var x = point.X;
+            var y = point.Y;
             var z = map.GetAverageZ(x, y);
 
             // Check if this position is near water (within 3 tiles)
@@ -273,13 +271,11 @@ public class AvoidWaterRule : SimplePositioningRule
             return Point3D.Zero;
         }
 
-        var homeRange = spawner.HomeRange;
-        var spawnerLoc = spawner.Location;
-
         for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
-            var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
+            var point = spawner.RandomAreaPoint();
+            var x = point.X;
+            var y = point.Y;
             var z = map.GetAverageZ(x, y);
 
             // Check if position and surrounding area are not water

@@ -1090,6 +1090,25 @@ public partial class ModernSpawner : Spawner
         return current;
     }
 
+    /// <summary>
+    /// A uniformly random x,y inside the area this spawner spawns into, for the rules that search it for a spot.
+    /// With no bounds, the spawner's own tile.
+    /// </summary>
+    internal Point2D RandomAreaPoint()
+    {
+        var bounds = SpawnBounds;
+        if (bounds == default)
+        {
+            return new Point2D(X, Y);
+        }
+
+        // End is exclusive, as in base positioning.
+        return new Point2D(
+            Utility.RandomMinMax(bounds.Start.X, bounds.End.X - 1),
+            Utility.RandomMinMax(bounds.Start.Y, bounds.End.Y - 1)
+        );
+    }
+
     private void ResetFillIndices()
     {
         _rowFillIndex = 0;
