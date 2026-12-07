@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Server.Engines.ModernSpawner.Behaviors;
 using Server.Gumps;
 
 namespace Server.Engines.ModernSpawner.Preview;
@@ -15,6 +16,8 @@ public static class GumpPreviewScenarios
     public const string Full = "full";
     public const string FullBehaviorTab = "full-behavior-tab";
     public const string FullPage2 = "full-page-2";
+    public const string FullBehaviorAttached = "full-behavior-attached";
+    public const string FullBehaviorMissing = "full-behavior-missing";
 
     public static readonly string[] GumpNames =
     [
@@ -42,6 +45,8 @@ public static class GumpPreviewScenarios
         // States reached only through a button: the second settings tab opened first, the second trigger page,
         // and the script gumps re-opened on their second page (a refused save or a help button there).
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorTab));
+        cases.Add((nameof(SpawnerSettingsGump), FullBehaviorAttached));
+        cases.Add((nameof(SpawnerSettingsGump), FullBehaviorMissing));
         cases.Add((nameof(TriggerConfigGump), FullPage2));
         cases.Add((nameof(ScriptsConfigGump), FullPage2));
         cases.Add((nameof(SpawnerEntryWizardGump), FullPage2));
@@ -50,8 +55,27 @@ public static class GumpPreviewScenarios
 
     public static bool IsFull(string scenario) => scenario.StartsWith(Full, StringComparison.Ordinal);
 
-    public static ModernSpawner CreateSpawner(string scenario, Point3D location, Map map) =>
-        IsFull(scenario) ? CreateFull(location, map) : CreateMinimal(location, map);
+    public static ModernSpawner CreateSpawner(string scenario, Point3D location, Map map)
+    {
+        var spawner = IsFull(scenario) ? CreateFull(location, map) : CreateMinimal(location, map);
+        switch (scenario)
+        {
+            case FullBehaviorAttached:
+                {
+                    spawner.SetBehaviorFromImport(KillWaveGauntlet.Name, "waves 3 waveDelay 10 cooldown 300");
+                    break;
+                }
+            // An unknown name with settings longer than the field holds: the summary reads (missing) and the
+            // settings show read-only.
+            case FullBehaviorMissing:
+                {
+                    spawner.SetBehaviorFromImport("RetiredEvent", $"note {new string('x', 300)}");
+                    break;
+                }
+        }
+
+        return spawner;
+    }
 
     public static ModernSpawner CreateMinimal(Point3D location, Map map)
     {
@@ -113,7 +137,7 @@ public static class GumpPreviewScenarios
         return gumpName switch
         {
             nameof(ModernSpawnerGump)      => new ModernSpawnerGump(spawner, full ? entry : null),
-            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario == FullBehaviorTab)
+            nameof(SpawnerSettingsGump)    => new SpawnerSettingsGump(spawner, scenario is FullBehaviorTab or FullBehaviorAttached or FullBehaviorMissing)
             {
                 // Sending sets this from the viewer; the full layouts check the button too.
                 ShowImportExport = full
