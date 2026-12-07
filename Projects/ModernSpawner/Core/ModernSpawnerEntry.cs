@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using ModernUO.Serialization;
+using Server.Engines.ModernSpawner.Positioning;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.Spawners;
 using Server.Json;
@@ -143,6 +144,13 @@ public partial class ModernSpawnerEntry : SpawnerEntry
     private ScriptSlot _spawnSlot;
     private ScriptSlot _deathSlot;
     private ScriptSlot _conditionSlot;
+    private PositioningSlot _positioningSlot;
+
+    /// <summary>
+    /// The parsed <see cref="PositioningRule" />, parsed when the text was last changed; null when there is none or
+    /// it does not parse, and the spawner then uses base positioning.
+    /// </summary>
+    internal ParsedPositioningRule GetPositioningRule() => _positioningSlot.Get(_positioningRule, Parent as ModernSpawner);
 
     public ModernSpawnerEntry(BaseSpawner parent) : base(parent)
     {

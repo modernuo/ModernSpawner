@@ -1104,7 +1104,17 @@ public partial class ModernSpawner : Spawner
         return current;
     }
 
-    /// <inheritdoc />
+    private void ResetFillIndices()
+    {
+        _rowFillIndex = 0;
+        _columnFillIndex = 0;
+    }
+
+    /// <summary>
+    /// The entry's parsed positioning rule first, then its <see cref="ModernSpawnerEntry.SpawnAreaOffset" />, then
+    /// ModernUO's base positioning (sector cache, spiral scan, <see cref="BaseSpawner.SpawnPositionMode" />, water and
+    /// multi-Z handling). A rule that does not parse, or finds no spot, falls through.
+    /// </summary>
     protected override Point3D GetSpawnPosition(SpawnerEntry entry, ISpawnable spawned, Map map)
     {
         if (map == null || map == Map.Internal)
@@ -1114,8 +1124,8 @@ public partial class ModernSpawner : Spawner
 
         if (entry is ModernSpawnerEntry modern)
         {
-            if (!string.IsNullOrEmpty(modern.PositioningRule) &&
-                PositioningRules.TryParse(modern.PositioningRule, out var rule, out _))
+            var rule = modern.GetPositioningRule();
+            if (rule != null)
             {
                 // The cycle in flight owns the triggering mobile, resolved from the queued slot when the drain
                 // happened long after the event; player_relative reads it here.
@@ -1199,203 +1209,6 @@ public partial class ModernSpawner : Spawner
         ScriptRunner.Run(modern.GetScript(EntryScriptHook.Death), this, modern, spawned, killer);
         InvokeBehavior(behavior, BehaviorCallback.SpawnedDeath, modern, spawned, killer);
         RaiseSpawnedDeath(modern, spawned, killer);
-    }
-
-    public override Point3D GetSpawnPosition(ISpawnable spawned, Map map)
-    {
-        if (map == null || map == Map.Internal)
-        {
-            return Location;
-        }
-
-        // Check for spawn area definition (Width and Height > 0 means it's set)
-        if (SpawnBounds is { Width: > 0, Height: > 0 })
-        {
-            var pos = GetPositionInSpawnArea(map);
-            if (pos != Point3D.Zero)
-            {
-                return pos;
-            }
-        }
-
-        // Use smart positioning if enabled
-        if (_useSmartPositioning)
-        {
-            return GetSmartSpawnPosition(spawned, map);
-        }
-
-        // Fall back to standard positioning
-        return GetStandardSpawnPosition(spawned, map);
-    }
-
-    private Point3D GetPositionInSpawnArea(Map map)
-    {
-        var bounds = SpawnBounds;
-
-        if (bounds.Width <= 0 || bounds.Height <= 0)
-        {
-            return Point3D.Zero;
-        }
-
-        // Try 10 times to find a valid location within the spawn area
-        for (var i = 0; i < 10; i++)
-        {
-            var x = Utility.RandomMinMax(bounds.Start.X, bounds.End.X - 1);
-            var y = Utility.RandomMinMax(bounds.Start.Y, bounds.End.Y - 1);
-            var z = map.GetAverageZ(x, y);
-
-            // If Rectangle3D has Z constraints, respect them
-            if (bounds.Depth > 0 && (z < bounds.Start.Z || z >= bounds.End.Z))
-            {
-                continue;
-            }
-
-            if (map.CanSpawnMobile(x, y, z))
-            {
-                return new Point3D(x, y, z);
-            }
-        }
-
-        return Point3D.Zero;
-    }
-
-    private Point3D GetSmartSpawnPosition(ISpawnable spawned, Map map)
-    {
-        bool waterMob, waterOnlyMob;
-
-        if (spawned is Mobile mob)
-        {
-            waterMob = mob.CanSwim;
-            waterOnlyMob = mob.CanSwim && mob.CantWalk;
-        }
-        else
-        {
-            waterMob = false;
-            waterOnlyMob = false;
-        }
-
-        var homeRange = HomeRange;
-
-        // Try 20 times for smart positioning (more attempts than standard)
-        for (var i = 0; i < 20; i++)
-        {
-            var x = Location.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var y = Location.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
-
-            var mapZ = map.GetAverageZ(x, y);
-
-            // Check Z delta is within acceptable range
-            if (Math.Abs(mapZ - Location.Z) > _maxZDelta)
-            {
-                continue;
-            }
-
-            if (waterMob)
-            {
-                if (IsValidWater(map, x, y, Z))
-                {
-                    return new Point3D(x, y, Z);
-                }
-
-                if (IsValidWater(map, x, y, mapZ))
-                {
-                    return new Point3D(x, y, mapZ);
-                }
-            }
-
-            if (!waterOnlyMob)
-            {
-                if (map.CanSpawnMobile(x, y, Z))
-                {
-                    return new Point3D(x, y, Z);
-                }
-
-                if (map.CanSpawnMobile(x, y, mapZ))
-                {
-                    return new Point3D(x, y, mapZ);
-                }
-            }
-        }
-
-        return HomeLocation;
-    }
-
-    private Point3D GetStandardSpawnPosition(ISpawnable spawned, Map map)
-    {
-        bool waterMob, waterOnlyMob;
-
-        if (spawned is Mobile mob)
-        {
-            waterMob = mob.CanSwim;
-            waterOnlyMob = mob.CanSwim && mob.CantWalk;
-        }
-        else
-        {
-            waterMob = false;
-            waterOnlyMob = false;
-        }
-
-        // Standard 10-attempt positioning
-        for (var i = 0; i < 10; i++)
-        {
-            var x = Location.X + (Utility.Random(HomeRange * 2 + 1) - HomeRange);
-            var y = Location.Y + (Utility.Random(HomeRange * 2 + 1) - HomeRange);
-
-            var mapZ = map.GetAverageZ(x, y);
-
-            if (waterMob)
-            {
-                if (IsValidWater(map, x, y, Z))
-                {
-                    return new Point3D(x, y, Z);
-                }
-
-                if (IsValidWater(map, x, y, mapZ))
-                {
-                    return new Point3D(x, y, mapZ);
-                }
-            }
-
-            if (!waterOnlyMob)
-            {
-                if (map.CanSpawnMobile(x, y, Z))
-                {
-                    return new Point3D(x, y, Z);
-                }
-
-                if (map.CanSpawnMobile(x, y, mapZ))
-                {
-                    return new Point3D(x, y, mapZ);
-                }
-            }
-        }
-
-        return HomeLocation;
-    }
-
-    private static bool IsValidWater(Map map, int x, int y, int z)
-    {
-        if (!Region.Find(new Point3D(x, y, z), map).AllowSpawn() || !map.CanFit(x, y, z, 16, false, true, false))
-        {
-            return false;
-        }
-
-        var landTile = map.Tiles.GetLandTile(x, y);
-
-        if (landTile.Z == z && (TileData.LandTable[landTile.ID & TileData.MaxLandValue].Flags & TileFlag.Wet) != 0)
-        {
-            return true;
-        }
-
-        foreach (var staticTile in map.Tiles.GetStaticAndMultiTiles(x, y))
-        {
-            if (staticTile.Z == z && TileData.ItemTable[staticTile.ID & TileData.MaxItemValue].Wet)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public override void GetSpawnerProperties(IPropertyList list)
