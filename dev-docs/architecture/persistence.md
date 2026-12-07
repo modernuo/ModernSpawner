@@ -21,8 +21,9 @@ Three formats:
   `sequentialResetTime/To`, `holdSequence`. `WhenWritingDefault` defaults handled with `ShouldSerialize`
   modifiers like upstream `homeRange`.
   Done: the own JSON format (`modernspawner/v1/spawner.json`) is removed and the commands and gumps read
-  and write the DTO; a file in the old shape is refused with a "re-export" message. `useSmartPositioning` and
-  `maxZDelta` are always written, because their defaults (true, 20) are not their types' defaults.
+  and write the DTO; a file in the old shape is refused with a "re-export" message. `useSmartPositioning`,
+  `maxZDelta`, `maxPendingCycles` and the entry `spawnRange` are always written, because their defaults (true,
+  20, 1, -1) are not their types' defaults.
 - **Entry `Properties`** use ModernUO's `Name Value` syntax everywhere. `PropertyBuilderGump` emits it;
   `{min-max}` ranges become `target.Str = random(80, 120)` in the entry spawn script.
 - **Scripts** are plain strings in the DTO; there is no registry (`script-language.md`).
