@@ -45,24 +45,8 @@
       ]
     },
     {
-      "name": "UseSmartPositioning",
-      "type": "bool",
-      "rule": "PrimitiveTypeMigrationRule",
-      "ruleArguments": [
-        ""
-      ]
-    },
-    {
       "name": "ReturnToSpawnOnIdle",
       "type": "bool",
-      "rule": "PrimitiveTypeMigrationRule",
-      "ruleArguments": [
-        ""
-      ]
-    },
-    {
-      "name": "MaxZDelta",
-      "type": "int",
       "rule": "PrimitiveTypeMigrationRule",
       "ruleArguments": [
         ""

@@ -53,42 +53,28 @@ public partial class ModernSpawner : Spawner
     private string _onAfterSpawnScript;
 
     /// <summary>
-    /// Whether this spawner uses smart positioning (avoids obstacles, respects terrain).
+    /// Whether spawned entities should attempt to return to their spawn point when idle.
     /// </summary>
     [SerializableField(5)]
     [SerializedCommandProperty(AccessLevel.Developer)]
-    private bool _useSmartPositioning = true;
-
-    /// <summary>
-    /// Whether spawned entities should attempt to return to their spawn point when idle.
-    /// </summary>
-    [SerializableField(6)]
-    [SerializedCommandProperty(AccessLevel.Developer)]
     private bool _returnToSpawnOnIdle;
-
-    /// <summary>
-    /// Maximum Z delta for spawn position calculation.
-    /// </summary>
-    [SerializableField(7)]
-    [SerializedCommandProperty(AccessLevel.Developer)]
-    private int _maxZDelta = 20;
 
     // The generated accessors are private so ids can only be minted through AddTriggerDefinition:
     // the raw list helpers would append a definition with a default (empty) id.
     [SerializedIgnoreDupe]
-    [SerializableField(8, getter: "private", setter: "private")]
+    [SerializableField(6, getter: "private", setter: "private")]
     private List<TriggerDefinition> _triggerDefs = [];
 
     /// <summary>
     /// Whether this spawner is trigger-activated (vs. timer-based). Master switch for this spawner's
     /// trigger definitions: setting it registers or unregisters the triggers immediately through
     /// <see cref="EnsureTriggersActive" />, so there is no window where the flag and the trigger
-    /// registry disagree. The backing field is generated; serialization order 9 is unchanged.
+    /// registry disagree. The backing field is generated, at serialization order 7.
     /// </summary>
-    // Hand-written [SerializableProperty] rather than [SerializableField(9, fieldChanged:)] so the
+    // Hand-written [SerializableProperty] rather than [SerializableField(7, fieldChanged:)] so the
     // registration call sits at the mutation point with this doc comment; the generated pipeline
     // (equality check -> assign -> MarkDirty -> callback) is equivalent.
-    [SerializableProperty(9)]
+    [SerializableProperty(7)]
     [CommandProperty(AccessLevel.Developer)]
     public bool TriggerActivated
     {
@@ -117,14 +103,14 @@ public partial class ModernSpawner : Spawner
     /// <summary>
     /// Notes field for admin documentation.
     /// </summary>
-    [SerializableField(10)]
+    [SerializableField(8)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private string _notes;
 
     /// <summary>
     /// Selection strategy used each spawn cycle. See <see cref="SpawnCycleMode"/>.
     /// </summary>
-    [SerializableField(11)]
+    [SerializableField(9)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private SpawnCycleMode _cycleMode = SpawnCycleMode.Random;
 
@@ -132,7 +118,7 @@ public partial class ModernSpawner : Spawner
     /// In <see cref="SpawnCycleMode.Sequential"/> mode, only entries with
     /// <c>Subgroup == CurrentSubgroup</c> are eligible this cycle.
     /// </summary>
-    [SerializableField(12)]
+    [SerializableField(10)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private int _currentSubgroup;
 
@@ -142,14 +128,14 @@ public partial class ModernSpawner : Spawner
     /// after this much real time has elapsed without an advance. <see cref="TimeSpan.Zero"/>
     /// disables auto-reset.
     /// </summary>
-    [SerializableField(13)]
+    [SerializableField(11)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private TimeSpan _sequentialResetTime;
 
     /// <summary>
     /// Subgroup that <see cref="SequentialResetTime"/> rewinds to. Defaults to 0.
     /// </summary>
-    [SerializableField(14)]
+    [SerializableField(12)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private int _sequentialResetTo;
 
@@ -157,35 +143,35 @@ public partial class ModernSpawner : Spawner
     /// When true, <see cref="AdvanceSequence"/> is a no-op. Lets scripts / triggers pin
     /// the spawner on a specific subgroup until explicitly released.
     /// </summary>
-    [SerializableField(15)]
+    [SerializableField(13)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private bool _holdSequence;
 
     // Runtime queue. Private accessors: slots are only created through the bounded enqueue path,
     // which enforces MaxPendingCycles, and only dropped through the drain / clear paths.
     [SerializedIgnoreDupe]
-    [SerializableField(16, getter: "private", setter: "private")]
+    [SerializableField(14, getter: "private", setter: "private")]
     private List<PendingCycle> _pendingSlots = [];
 
     /// <summary>
     /// How many trigger-bought cycles this spawner may hold at once. <c>0</c> reproduces XmlSpawner:
     /// an event runs now or is dropped, never latched. Lowering it trims the oldest queued slots.
     /// </summary>
-    [SerializableField(17, fieldChanged: nameof(OnMaxPendingCyclesChanged))]
+    [SerializableField(15, fieldChanged: nameof(OnMaxPendingCyclesChanged))]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private int _maxPendingCycles = 1;
 
     /// <summary>
     /// Low end of the spawner-wide lockout applied after any accepted event. Zero disables it.
     /// </summary>
-    [SerializableField(18)]
+    [SerializableField(16)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private TimeSpan _refractoryMin;
 
     /// <summary>
     /// High end of the spawner-wide lockout applied after any accepted event. Zero disables it.
     /// </summary>
-    [SerializableField(19)]
+    [SerializableField(17)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     private TimeSpan _refractoryMax;
 
@@ -194,7 +180,7 @@ public partial class ModernSpawner : Spawner
     /// Default means "no lockout pending", which is the common case, so it is written conditionally.
     /// </summary>
     [SerializedIgnoreDupe]
-    [SerializableField(20)]
+    [SerializableField(18)]
     [SerializedCommandProperty(AccessLevel.Developer)]
     [SaveFlag(nameof(ShouldSerializeRefractoryUntil))]
     private DateTime _refractoryUntil;
@@ -202,30 +188,30 @@ public partial class ModernSpawner : Spawner
     // Per-definition runtime state, keyed by TriggerDefinition.Id. Private accessors: entries are
     // created and dropped by SyncTriggerStates, which keeps them in step with the definition list.
     [SerializedIgnoreDupe]
-    [SerializableField(21, getter: "private", setter: "private")]
+    [SerializableField(19, getter: "private", setter: "private")]
     private List<TriggerRuntimeState> _triggerStateList = [];
 
     private bool ShouldSerializeRefractoryUntil() => _refractoryUntil != default;
 
     // When the sequence last moved, used to enforce SequentialResetTime. Saved so a restart does not
     // start the auto-reset countdown over; default means "not stamped yet".
-    [SerializableField(22, getter: "private", setter: "private")]
+    [SerializableField(20, getter: "private", setter: "private")]
     [SaveFlag(nameof(ShouldSerializeLastSequenceAdvance))]
     private DateTime _lastSequenceAdvance;
 
     private bool ShouldSerializeLastSequenceAdvance() => _lastSequenceAdvance != default;
 
     // The last editor of each hook script, "account/serial" (or "import"), for the audit log.
-    [SerializableField(23, getter: "private", setter: "private")]
+    [SerializableField(21, getter: "private", setter: "private")]
     private string _onActivateScriptEditor;
 
-    [SerializableField(24, getter: "private", setter: "private")]
+    [SerializableField(22, getter: "private", setter: "private")]
     private string _onDeactivateScriptEditor;
 
-    [SerializableField(25, getter: "private", setter: "private")]
+    [SerializableField(23, getter: "private", setter: "private")]
     private string _onBeforeSpawnScriptEditor;
 
-    [SerializableField(26, getter: "private", setter: "private")]
+    [SerializableField(24, getter: "private", setter: "private")]
     private string _onAfterSpawnScriptEditor;
 
     /// <summary>
@@ -235,7 +221,7 @@ public partial class ModernSpawner : Spawner
     /// </summary>
     // Hand-written [SerializableProperty] rather than [SerializableField(getter: "private")] because the
     // generated property would take this name; the backing field is generated.
-    [SerializableProperty(27)]
+    [SerializableProperty(25)]
     [SaveFlag(nameof(ShouldSerializeBehaviorName))]
     [CommandProperty(AccessLevel.GameMaster)]
     public string BehaviorName
@@ -251,7 +237,7 @@ public partial class ModernSpawner : Spawner
     private bool ShouldSerializeBehaviorName() => _behaviorName != null;
 
     /// <summary>The attached behaviour's settings text, or null. Set through <see cref="TrySetBehavior" />.</summary>
-    [SerializableProperty(28)]
+    [SerializableProperty(26)]
     [SaveFlag(nameof(ShouldSerializeBehaviorSettings))]
     [CommandProperty(AccessLevel.GameMaster)]
     public string BehaviorSettings
@@ -1223,11 +1209,6 @@ public partial class ModernSpawner : Spawner
             {
                 list.Add(1050039, $"{"gate:"}\t{(GateOpen ? "open" : "closed")}");
             }
-        }
-
-        if (_useSmartPositioning)
-        {
-            list.Add(1050039, $"{"smart pos:"}\tyes");
         }
     }
 

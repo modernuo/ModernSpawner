@@ -60,7 +60,7 @@ public class ModernSpawnerGumpLayoutTests
 
     [Theory]
     [InlineData(false, "Name:")]
-    [InlineData(true, "Smart Positioning (avoid obstacles)")]
+    [InlineData(true, "Spiral scan for spawn spots")]
     public void SettingsGump_OpensOnTheRequestedTab(bool openOnBehavior, string firstTabLabel)
     {
         var spawner = GumpPreviewScenarios.CreateMinimal(Location, Map.Felucca);

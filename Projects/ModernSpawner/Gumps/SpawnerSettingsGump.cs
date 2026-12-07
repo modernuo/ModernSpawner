@@ -29,7 +29,6 @@ public class SpawnerSettingsGump : DynamicGump
     private const int TextId_MaxDelayMins = 2;
     private const int TextId_HomeRange = 3;
     private const int TextId_WalkingRange = 4;
-    private const int TextId_MaxZDelta = 5;
     private const int TextId_Team = 6;
     private const int TextId_Notes = 7;
     internal const int TextId_BehaviorName = 8;
@@ -41,7 +40,7 @@ public class SpawnerSettingsGump : DynamicGump
     private const int ButtonId_Save = 1;
     private const int ButtonId_Cancel = 0;
     private const int ButtonId_ToggleRunning = 2;
-    private const int ButtonId_ToggleSmartPos = 3;
+    internal const int ButtonId_ToggleSpiralScan = 3;
     private const int ButtonId_ToggleReturnIdle = 4;
     private const int ButtonId_ToggleGroup = 5;
     private const int ButtonId_ToggleReturnDeactivate = 6;
@@ -231,13 +230,6 @@ public class SpawnerSettingsGump : DynamicGump
             $"{(_spawner.WalkingRange < 0 ? -1 : _spawner.WalkingRange)}"
         );
         builder.AddLabel(InputX + 70, y, 0x384, "(-1 = same as home)");
-        y += RowHeight;
-
-        // Max Z Delta
-        builder.AddLabel(LabelX, y, 0x384, "Max Z Delta:");
-        builder.AddImageTiled(InputX, y - 2, 60, 22, 0xA40);
-        builder.AddImageTiled(InputX + 1, y - 1, 58, 20, 0xBBC);
-        builder.AddTextEntry(InputX + 4, y - 1, 53, 20, 0, TextId_MaxZDelta, $"{_spawner.MaxZDelta}");
     }
 
     private void BuildBehaviorTab(ref DynamicGumpBuilder builder)
@@ -248,10 +240,10 @@ public class SpawnerSettingsGump : DynamicGump
         builder.AddHtml(LabelX, y, 200, 20, "Behavior Options", "#00BFFF");
         y += RowHeight;
 
-        // Smart Positioning toggle
-        builder.AddButton(LabelX, y - 3, _spawner.UseSmartPositioning ? 0xD3 : 0xD2,
-            _spawner.UseSmartPositioning ? 0xD2 : 0xD3, ButtonId_ToggleSmartPos);
-        builder.AddLabel(LabelX + 25, y, 0x384, "Smart Positioning (avoid obstacles)");
+        // Spiral scan: ModernUO's base positioning scans outward for spawn spots and caches them (Automatic and Enabled modes)
+        builder.AddButton(LabelX, y - 3, _spawner.UseSpiralScan ? 0xD3 : 0xD2,
+            _spawner.UseSpiralScan ? 0xD2 : 0xD3, ButtonId_ToggleSpiralScan);
+        builder.AddLabel(LabelX + 25, y, 0x384, "Spiral scan for spawn spots");
         y += RowHeight;
 
         // Return to Spawn on Idle toggle
@@ -438,9 +430,9 @@ public class SpawnerSettingsGump : DynamicGump
                 _spawner.Running = !_spawner.Running;
                 break;
 
-            case ButtonId_ToggleSmartPos:
+            case ButtonId_ToggleSpiralScan:
                 SaveSettings(from, info);
-                _spawner.UseSmartPositioning = !_spawner.UseSmartPositioning;
+                _spawner.UseSpiralScan = !_spawner.UseSpiralScan;
                 openOnBehavior = true;
                 break;
 
@@ -532,13 +524,6 @@ public class SpawnerSettingsGump : DynamicGump
         if (walkRangeEntry != null && int.TryParse(walkRangeEntry.Trim(), out var walkRange))
         {
             _spawner.WalkingRange = walkRange;
-        }
-
-        // Max Z Delta
-        var maxZEntry = info.GetTextEntry(TextId_MaxZDelta);
-        if (maxZEntry != null && int.TryParse(maxZEntry.Trim(), out var maxZ))
-        {
-            _spawner.MaxZDelta = Math.Max(0, maxZ);
         }
 
         // Team

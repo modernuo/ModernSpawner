@@ -42,9 +42,8 @@ public partial class ModernSpawner
             OnDeactivateScriptEditor = _onDeactivateScriptEditor,
             OnBeforeSpawnScriptEditor = _onBeforeSpawnScriptEditor,
             OnAfterSpawnScriptEditor = _onAfterSpawnScriptEditor,
-            UseSmartPositioning = _useSmartPositioning,
+            UseSpiralScan = UseSpiralScan,
             ReturnToSpawnOnIdle = _returnToSpawnOnIdle,
-            MaxZDelta = _maxZDelta,
             TriggerActivated = _triggerActivated,
             Notes = _notes,
             Triggers = ExportTriggerDefinitions(),
@@ -148,9 +147,8 @@ public partial class ModernSpawner
             }
         }
 
-        _useSmartPositioning = dto.UseSmartPositioning;
+        UseSpiralScan = dto.UseSpiralScan;
         _returnToSpawnOnIdle = dto.ReturnToSpawnOnIdle;
-        _maxZDelta = dto.MaxZDelta;
         _triggerActivated = dto.TriggerActivated;
         _notes = dto.Notes;
 
@@ -234,22 +232,13 @@ public sealed record ModernSpawnerDto : SpawnerDto
     [JsonPropertyOrder(42)]
     public string OnAfterSpawnScriptEditor { get; init; }
 
-    // Always written: WhenWritingDefault would drop false, and reading the absent field brings back the true
-    // initializer that hand-written files rely on.
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    [JsonPropertyName("useSmartPositioning")]
+    [JsonPropertyName("useSpiralScan")]
     [JsonPropertyOrder(24)]
-    public bool UseSmartPositioning { get; init; } = true;
+    public bool UseSpiralScan { get; init; }
 
     [JsonPropertyName("returnToSpawnOnIdle")]
     [JsonPropertyOrder(25)]
     public bool ReturnToSpawnOnIdle { get; init; }
-
-    // Always written, for the same reason as useSmartPositioning: 0 would be dropped and read back as 20.
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    [JsonPropertyName("maxZDelta")]
-    [JsonPropertyOrder(26)]
-    public int MaxZDelta { get; init; } = 20;
 
     [JsonPropertyName("triggerActivated")]
     [JsonPropertyOrder(27)]
