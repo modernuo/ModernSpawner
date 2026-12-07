@@ -81,6 +81,49 @@ public partial class ModernSpawner
     }
 
     /// <summary>Applies the ModernSpawner-specific DTO fields (import path).</summary>
+    /// <summary>
+    /// Applies a DTO's configuration onto this live spawner, for the import gump. Serial, location, map, guid and
+    /// whether it is running stay this spawner's own; entries are replaced, so their spawns are removed.
+    /// </summary>
+    internal void ApplyDtoInPlace(ModernSpawnerDto dto)
+    {
+        // Not InitSpawn: it drops the spawned table without deleting what was spawned and forces the spawner on.
+        if (!string.IsNullOrEmpty(dto.Name))
+        {
+            Name = dto.Name;
+        }
+
+        Count = dto.Count;
+        MinDelay = dto.MinDelay;
+        MaxDelay = dto.MaxDelay;
+        Team = dto.Team;
+        Group = dto.Group;
+        WalkingRange = dto.WalkingRange;
+        SpawnLocationIsHome = dto.SpawnLocationIsHome;
+        SpawnPositionMode = dto.SpawnPositionMode;
+        MaxSpawnAttempts = dto.MaxSpawnAttempts;
+
+        if (dto.SpawnBounds != default)
+        {
+            SpawnBounds = dto.SpawnBounds;
+        }
+        else if (dto.HomeRange >= 0)
+        {
+            SpawnBounds = BoundsFromHomeRange(Location, dto.HomeRange);
+        }
+
+        RemoveAllEntries();
+        if (dto.Entries != null)
+        {
+            AdoptEntries(dto.Entries);
+        }
+
+        // Through the wrapper, so the replaced definitions' registrations and runtime state go with them.
+        ClearTriggerDefinitions();
+        ApplyModernDto(dto);
+        EnsureTriggersActive();
+    }
+
     internal void ApplyModernDto(ModernSpawnerDto dto)
     {
         // The behaviour's name is stored first so the scripts below compile against its functions; the
