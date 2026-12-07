@@ -217,6 +217,15 @@
       "ruleArguments": [
         ""
       ]
+    },
+    {
+      "name": "SpawnRegionName",
+      "type": "string",
+      "usesSaveFlag": true,
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
     }
   ]
 }

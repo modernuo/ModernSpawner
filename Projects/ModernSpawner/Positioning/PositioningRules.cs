@@ -28,6 +28,8 @@ public static class PositioningRules
         Register(new FillPositioner("column_fill", FillAxis.Column));
         Register(new TileFilterPositioner("tiles", true));
         Register(new TileFilterPositioner("notiles", false));
+        Register(new ItemFilterPositioner("items", true));
+        Register(new ItemFilterPositioner("noitems", false));
         Register(new WaterOnlyPositioner());
         Register(new ItemLocationPositioner());
     }
@@ -117,6 +119,10 @@ public static class PositioningRules
 /// <summary>Parameter parsing shared by the built-in rules; runs only when a rule is parsed.</summary>
 internal static class PositioningParameters
 {
+    // Fixed by the protocol, not read from TileData: rules are parsed before (and without) client data loading.
+    public const int MaxLandId = 0x3FFF;
+    public const int MaxItemId = 0xFFFF;
+
     /// <summary>Reads <c>x,y</c> or <c>x,y,z</c>; a missing z is 0.</summary>
     public static bool TryParsePoint(string ruleName, string parameters, out Point3D point, out string error)
     {
@@ -155,13 +161,16 @@ internal static class PositioningParameters
         return true;
     }
 
-    /// <summary>Reads one or more comma-separated land tile ids, decimal or 0x hex.</summary>
-    public static bool TryParseTileIds(string ruleName, string parameters, out int[] ids, out string error)
+    /// <summary>
+    /// Reads a comma-separated list of ids and <c>lo-hi</c> ranges, decimal or 0x hex, each from 0 to
+    /// <paramref name="maxId" />.
+    /// </summary>
+    public static bool TryParseIdRanges(string ruleName, string parameters, int maxId, out IdRanges ranges, out string error)
     {
-        ids = null;
+        ranges = null;
         var rest = parameters.AsSpan();
         var count = rest.Count(',') + 1;
-        var parsed = new int[count];
+        var pairs = new (int Lo, int Hi)[count];
 
         for (var i = 0; i < count; i++)
         {
@@ -169,20 +178,43 @@ internal static class PositioningParameters
             var part = (comma < 0 ? rest : rest[..comma]).Trim();
             rest = comma < 0 ? default : rest[(comma + 1)..];
 
-            var ok = part.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-                ? int.TryParse(part[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out parsed[i])
-                : int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out parsed[i]);
+            // Ids are never negative, so a dash always separates a range.
+            var dash = part.IndexOf('-');
+            int lo;
+            int hi;
+            bool ok;
+            if (dash < 0)
+            {
+                ok = TryParseId(part, maxId, out lo);
+                hi = lo;
+            }
+            else
+            {
+                ok = TryParseId(part[..dash].Trim(), maxId, out lo);
+                ok = TryParseId(part[(dash + 1)..].Trim(), maxId, out hi) && ok && lo <= hi;
+            }
 
             if (!ok)
             {
-                error = $"The {ruleName} rule takes one or more tile ids, such as {ruleName}:0x3,17.";
+                error = $"The {ruleName} rule takes ids or lo-hi ranges from 0 to 0x{maxId:X}, such as {ruleName}:0x3-0x6,17.";
                 return false;
             }
+
+            pairs[i] = (lo, hi);
         }
 
-        ids = parsed;
+        ranges = IdRanges.FromPairs(pairs);
         error = null;
         return true;
+    }
+
+    private static bool TryParseId(ReadOnlySpan<char> text, int maxId, out int id)
+    {
+        var ok = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? int.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out id)
+            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out id);
+
+        return ok && id <= maxId;
     }
 }
 
@@ -204,13 +236,11 @@ public class NearWaterRule : SimplePositioningRule
             return Point3D.Zero;
         }
 
-        var homeRange = spawner.HomeRange;
-        var spawnerLoc = spawner.Location;
-
         for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
-            var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
+            var point = spawner.RandomAreaPoint();
+            var x = point.X;
+            var y = point.Y;
             var z = map.GetAverageZ(x, y);
 
             // Check if this position is near water (within 3 tiles)
@@ -273,13 +303,11 @@ public class AvoidWaterRule : SimplePositioningRule
             return Point3D.Zero;
         }
 
-        var homeRange = spawner.HomeRange;
-        var spawnerLoc = spawner.Location;
-
         for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
-            var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
-            var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
+            var point = spawner.RandomAreaPoint();
+            var x = point.X;
+            var y = point.Y;
             var z = map.GetAverageZ(x, y);
 
             // Check if position and surrounding area are not water

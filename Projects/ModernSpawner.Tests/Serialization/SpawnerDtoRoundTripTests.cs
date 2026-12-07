@@ -121,6 +121,20 @@ public sealed class SpawnerDtoRoundTripTests : IDisposable
 
         Assert.DoesNotContain("cycleMode", json);
         Assert.DoesNotContain("useSpiralScan", json);
+        Assert.DoesNotContain("spawnRegion", json);
+    }
+
+    [Fact]
+    public void Dto_SpawnRegion_RoundTrips()
+    {
+        // A name that does not resolve here still travels: the importing shard may have the region.
+        var source = Place();
+        source.SpawnRegionName = "SpawnerDtoRoundTripTests_Region";
+
+        var loaded = RoundTrip(source, out var json);
+
+        Assert.Contains("\"spawnRegion\"", json);
+        Assert.Equal("SpawnerDtoRoundTripTests_Region", loaded.SpawnRegionName);
     }
 
     [Fact]

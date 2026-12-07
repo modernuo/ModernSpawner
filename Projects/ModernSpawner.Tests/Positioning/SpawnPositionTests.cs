@@ -16,6 +16,7 @@ public sealed class SpawnPositionTests : IDisposable
     private static readonly Point3D Home = new(1500, 1500, 0);
 
     private readonly List<ModernSpawner> _spawners = [];
+    private readonly List<Item> _items = [];
 
     public SpawnPositionTests() => CountingRule.Reset();
 
@@ -25,6 +26,19 @@ public sealed class SpawnPositionTests : IDisposable
         {
             spawner.Delete();
         }
+
+        foreach (var item in _items)
+        {
+            item.Delete();
+        }
+    }
+
+    private Item PlaceItem(int itemId, int x, int y)
+    {
+        var item = new Item(itemId) { Movable = false };
+        item.MoveToWorld(new Point3D(x, y, 0), Map.Felucca);
+        _items.Add(item);
+        return item;
     }
 
     private ModernSpawner Place(Point3D location, int count = 1, string rule = null)
@@ -129,6 +143,56 @@ public sealed class SpawnPositionTests : IDisposable
 
         first.Reset();
         Assert.Equal(cell0, SpawnOne(first));
+    }
+
+    [Fact]
+    public void AreaRules_SampleNonSquareSpawnBounds()
+    {
+        var spawner = Place(Home, rule: "tiles:0");
+        spawner.SpawnBounds = new Rectangle3D(Home.X + 10, Home.Y, Home.Z - 10, 8, 2, 20);
+
+        for (var i = 0; i < 20; i++)
+        {
+            var location = SpawnOne(spawner);
+            Assert.True(spawner.SpawnBounds.Contains(location), $"{location} is outside {spawner.SpawnBounds}");
+        }
+    }
+
+    [Fact]
+    public void Items_SpawnsOnMatchingItem()
+    {
+        var spawner = Place(Home, rule: "items:0x1363");
+        var item = PlaceItem(0x1363, Home.X + 2, Home.Y + 1);
+
+        for (var i = 0; i < 10; i++)
+        {
+            var location = SpawnOne(spawner);
+            Assert.Equal(new Point3D(item.X, item.Y, item.Z + item.ItemData.Height), location);
+        }
+    }
+
+    [Fact]
+    public void NoItems_AvoidsMatchingItem()
+    {
+        var spawner = Place(Home, rule: "noitems:0x1363");
+        spawner.SpawnBounds = new Rectangle3D(Home.X - 1, Home.Y - 1, Home.Z - 10, 3, 3, 20);
+        PlaceItem(0x1363, Home.X, Home.Y);
+
+        for (var i = 0; i < 20; i++)
+        {
+            var location = SpawnOne(spawner);
+            Assert.False(location.X == Home.X && location.Y == Home.Y, $"spawned on the excluded item at {location}");
+        }
+    }
+
+    [Fact]
+    public void Items_NoMatch_FallsBack()
+    {
+        // Abandoned makes base positioning return the spawner's own location, so a fall-through is visible.
+        var spawner = Place(Home, rule: "items:0x1363");
+        spawner.SpawnPositionMode = SpawnPositionMode.Abandoned;
+
+        Assert.Equal(Home, SpawnOne(spawner));
     }
 
     [Theory]

@@ -33,6 +33,7 @@ public class SpawnerSettingsGump : DynamicGump
     private const int TextId_Notes = 7;
     internal const int TextId_BehaviorName = 8;
     internal const int TextId_BehaviorSettings = 9;
+    internal const int TextId_SpawnRegion = 10;
 
     private const string BehaviorSettingsReadOnlyNote = "(over 239 characters - edit via import)";
 
@@ -53,6 +54,7 @@ public class SpawnerSettingsGump : DynamicGump
     private readonly bool _openOnBehavior;
     private readonly string _pendingBehaviorName;
     private readonly string _pendingBehaviorSettings;
+    private readonly string _pendingRegionName;
     private bool _canImportExport;
 
     // Whether the settings field was drawn as an entry; one over the client's limit is read-only.
@@ -61,22 +63,26 @@ public class SpawnerSettingsGump : DynamicGump
     // A refused behaviour edit, carried into the re-sent gump so the typed text is not lost.
     private string _refusedBehaviorName;
     private string _refusedBehaviorSettings;
+    private string _refusedRegionName;
 
     /// <param name="spawner">The spawner to edit.</param>
     /// <param name="openOnBehavior">Open on the Behavior tab, so a toggle there re-opens where it was pressed.</param>
     /// <param name="pendingBehaviorName">Text to show in the behaviour name field instead of the stored name.</param>
     /// <param name="pendingBehaviorSettings">Text to show in the settings field instead of the stored settings.</param>
+    /// <param name="pendingRegionName">Text to show in the spawn region field instead of the stored name.</param>
     public SpawnerSettingsGump(
         ModernSpawner spawner,
         bool openOnBehavior = false,
         string pendingBehaviorName = null,
-        string pendingBehaviorSettings = null
+        string pendingBehaviorSettings = null,
+        string pendingRegionName = null
     ) : base(50, 50)
     {
         _spawner = spawner;
         _openOnBehavior = openOnBehavior;
         _pendingBehaviorName = pendingBehaviorName;
         _pendingBehaviorSettings = pendingBehaviorSettings;
+        _pendingRegionName = pendingRegionName;
     }
 
     /// <summary>
@@ -230,6 +236,25 @@ public class SpawnerSettingsGump : DynamicGump
             $"{(_spawner.WalkingRange < 0 ? -1 : _spawner.WalkingRange)}"
         );
         builder.AddLabel(InputX + 70, y, 0x384, "(-1 = same as home)");
+        y += RowHeight;
+
+        // Spawn region: replaces the home range as the area random spawns land in
+        builder.AddLabel(LabelX, y, 0x384, "Spawn Region:");
+        builder.AddImageTiled(InputX, y - 2, 220, 22, 0xA40);
+        builder.AddImageTiled(InputX + 1, y - 1, 218, 20, 0xBBC);
+        builder.AddTextEntryLimited(
+            InputX + 4, y - 1, 213, 20, 0, TextId_SpawnRegion, _pendingRegionName ?? _spawner.SpawnRegionName ?? "", 64
+        );
+        y += RowHeight;
+
+        if (_spawner.SpawnRegion != null)
+        {
+            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, "Spawns land in the region; home range sets wander range.", "#A0A0A0");
+        }
+        else if (_spawner.SpawnRegionName != null)
+        {
+            builder.AddHtml(LabelX, y, Width - LabelX * 2, 20, "Region not found on this map: spawning in the home range.", "#FF4040");
+        }
     }
 
     private void BuildBehaviorTab(ref DynamicGumpBuilder builder)
@@ -482,7 +507,8 @@ public class SpawnerSettingsGump : DynamicGump
                 _spawner,
                 openOnBehavior || refused,
                 _refusedBehaviorName,
-                _refusedBehaviorSettings
+                _refusedBehaviorSettings,
+                _refusedRegionName
             )
         );
     }
@@ -541,6 +567,37 @@ public class SpawnerSettingsGump : DynamicGump
             _spawner.Notes = string.IsNullOrEmpty(notes) ? null : notes;
         }
 
-        return SaveBehavior(from, info);
+        var regionSaved = SaveRegion(from, info);
+        return SaveBehavior(from, info) && regionSaved;
+    }
+
+    /// <summary>
+    /// Applies the spawn region field. Blank clears it; a name equal to the stored one is left alone, so a name imported
+    /// for a region this shard lacks survives an unrelated save; any other name must resolve on the spawner's map.
+    /// </summary>
+    /// <returns>False when the name was refused.</returns>
+    private bool SaveRegion(Mobile from, RelayInfo info)
+    {
+        var text = info.GetTextEntry(TextId_SpawnRegion)?.Trim();
+        if (text == null || string.Equals(text, _spawner.SpawnRegionName ?? "", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (text.Length == 0)
+        {
+            _spawner.SpawnRegionName = null;
+            return true;
+        }
+
+        if (!ModernSpawner.TryResolveRegion(text, _spawner.Map, out _, out var error))
+        {
+            from.SendMessage(0x22, $"Spawn region not saved: {error}");
+            _refusedRegionName = text;
+            return false;
+        }
+
+        _spawner.SpawnRegionName = text;
+        return true;
     }
 }

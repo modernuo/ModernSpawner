@@ -19,6 +19,7 @@ public static class GumpPreviewScenarios
     public const string FullBehaviorAttached = "full-behavior-attached";
     public const string FullBehaviorMissing = "full-behavior-missing";
     public const string FullBehaviorRefused = "full-behavior-refused";
+    public const string FullRegionMissing = "full-region-missing";
 
     public static readonly string[] GumpNames =
     [
@@ -49,6 +50,7 @@ public static class GumpPreviewScenarios
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorAttached));
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorMissing));
         cases.Add((nameof(SpawnerSettingsGump), FullBehaviorRefused));
+        cases.Add((nameof(SpawnerSettingsGump), FullRegionMissing));
         cases.Add((nameof(TriggerConfigGump), FullPage2));
         cases.Add((nameof(ScriptsConfigGump), FullPage2));
         cases.Add((nameof(SpawnerEntryWizardGump), FullPage2));
@@ -78,6 +80,12 @@ public static class GumpPreviewScenarios
             case FullBehaviorRefused:
                 {
                     spawner.SetBehaviorFromImport(KillWaveGauntlet.Name, "waves 0");
+                    break;
+                }
+            // A spawn region this shard lacks, at the field's full length: the General tab says it is not found.
+            case FullRegionMissing:
+                {
+                    spawner.SpawnRegionName = $"Missing Region {new string('x', 49)}";
                     break;
                 }
         }

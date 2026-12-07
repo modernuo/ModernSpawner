@@ -43,6 +43,7 @@ public partial class ModernSpawner
             OnBeforeSpawnScriptEditor = _onBeforeSpawnScriptEditor,
             OnAfterSpawnScriptEditor = _onAfterSpawnScriptEditor,
             UseSpiralScan = UseSpiralScan,
+            SpawnRegion = _spawnRegionName,
             ReturnToSpawnOnIdle = _returnToSpawnOnIdle,
             TriggerActivated = _triggerActivated,
             Notes = _notes,
@@ -151,6 +152,8 @@ public partial class ModernSpawner
         }
 
         UseSpiralScan = dto.UseSpiralScan;
+        // Kept even when this shard lacks the region: the setter logs it and the spawner uses its bounds meanwhile.
+        SpawnRegionName = dto.SpawnRegion;
         _returnToSpawnOnIdle = dto.ReturnToSpawnOnIdle;
         _triggerActivated = dto.TriggerActivated;
         _notes = dto.Notes;
@@ -238,6 +241,10 @@ public sealed record ModernSpawnerDto : SpawnerDto
     [JsonPropertyName("useSpiralScan")]
     [JsonPropertyOrder(24)]
     public bool UseSpiralScan { get; init; }
+
+    [JsonPropertyName("spawnRegion")]
+    [JsonPropertyOrder(26)]
+    public string SpawnRegion { get; init; }
 
     [JsonPropertyName("returnToSpawnOnIdle")]
     [JsonPropertyOrder(25)]
