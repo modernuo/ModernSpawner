@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using Server.Engines.ModernSpawner.Scripting.Language;
 using Server.Engines.ModernSpawner.Serialization;
 using Server.Engines.Spawners;
@@ -101,13 +102,13 @@ public sealed class ActionEntryTests : IDisposable
     }
 
     [Fact]
-    public void ActionEntry_RoundTripsJson()
+    public void ActionEntry_RoundTripsDto()
     {
         var spawner = Place(out _, "spawner.Notes = \"ran\"");
 
-        var json = SpawnerJsonExporter.ToJson(spawner);
-        var data = SpawnerJsonImporter.FromJson(json);
-        var imported = SpawnerJsonImporter.CreateSpawner(data, Map.Felucca);
+        var json = SpawnerJsonSerializer.SerializeCompact<List<SpawnerDto>>([spawner.ToDto()]);
+        var dtos = JsonSerializer.Deserialize<List<SpawnerDto>>(json, SpawnerJsonSerializer.Options);
+        var imported = (ModernSpawner)dtos[0].ToSpawner();
         _spawners.Add(imported);
 
         var entry = Assert.Single(imported.ModernEntries);

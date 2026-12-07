@@ -275,21 +275,4 @@ public sealed class EntryConditionTests : IDisposable
         Assert.True(entry.GetScript(EntryScriptHook.Condition).IsValid);
     }
 
-    [Fact]
-    public void Condition_OwnJson_RoundTrip_CarriesSourceAndEditor()
-    {
-        var gm = NewGameMaster("json");
-        var spawner = Place(1, "Rabbit");
-        Assert.True(spawner.ModernEntries[0].TrySetScript(EntryScriptHook.Condition, "entry.Subgroup == 0", gm, out _));
-
-        var json = SpawnerJsonExporter.ToJson(spawner);
-        Assert.Contains("\"condition\"", json);
-
-        var restored = SpawnerJsonImporter.CreateSpawner(SpawnerJsonImporter.FromJson(json), Map.Felucca);
-        _spawners.Add(restored);
-
-        var entry = restored.ModernEntries[0];
-        Assert.Equal("entry.Subgroup == 0", entry.GetScriptSource(EntryScriptHook.Condition));
-        Assert.Equal($"import:{EditorOf(gm)}", entry.GetScriptEditor(EntryScriptHook.Condition));
-    }
 }

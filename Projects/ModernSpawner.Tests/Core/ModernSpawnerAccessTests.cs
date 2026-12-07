@@ -210,7 +210,7 @@ public class ModernSpawnerAccessTests : IDisposable
         var spawner = Place();
         var gm = NewConnected(AccessLevel.GameMaster);
         var fileName = $"access-test-{Guid.NewGuid():N}.json";
-        var path = Path.Combine(SpawnerFileManager.ExportRoot, fileName);
+        var path = Path.Combine(SpawnerDtoFiles.ExportRoot, fileName);
 
         try
         {
@@ -230,7 +230,7 @@ public class ModernSpawnerAccessTests : IDisposable
         var spawner = Place();
         var dev = NewConnected(AccessLevel.Developer);
         var fileName = $"access-test-{Guid.NewGuid():N}.json";
-        var path = Path.Combine(SpawnerFileManager.ExportRoot, fileName);
+        var path = Path.Combine(SpawnerDtoFiles.ExportRoot, fileName);
 
         try
         {
