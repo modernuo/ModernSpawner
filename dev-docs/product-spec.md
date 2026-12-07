@@ -116,14 +116,14 @@ Players never interact with it directly; they experience its output.
 
 | Feature | Status | v1 target |
 |---|---|---|
-| Base behaviour | Partial: entry rules apply first, then a reimplemented fallback rather than `BaseSpawner.GetSpawnPosition` | Delegate to `BaseSpawner.GetSpawnPosition` unless an entry rule applies |
+| Base behaviour | Done: the entry rule, then its `SpawnAreaOffset`, then `BaseSpawner.GetSpawnPosition` (sector cache, spiral scan, `SpawnPositionMode`); a rule that does not parse or finds no spot falls through | Delegate to `BaseSpawner.GetSpawnPosition` unless an entry rule applies |
 | Per-entry rule reachable | Done | Entry known before positioning (**D1** makes this natural) |
-| Rule parameters | Not started: rule strings are parsed on every spawn; the entry gump takes free text | Parsed once, cached on the entry, validated in gumps/importers |
+| Rule parameters | Done: each rule checks its parameters once and the entry keeps the parsed rule; the gumps refuse a rule that does not parse, with the error; a DTO import keeps it and logs it | Parsed once, cached on the entry, validated in gumps/importers |
 | `player_relative` | Done | Receives the triggering mobile |
 | Region rule, `#ITEMID`/`#NOITEMID`, no-surface `*` | Not started: no region rule or `#ITEMID`/`#NOITEMID` (`tiles`/`notiles` filter tile ids); `*` correctly absent | Region rule yes; item-id filters yes; `*` no |
-| Row/column fill state | Not started: still a static dictionary keyed by serial | Stored on the spawner, reset on Reset/Delete |
+| Row/column fill state | Done: per-spawner counters, not saved, cleared by `Reset()` | Stored on the spawner, reset on Reset/Delete |
 | `SpawnArea` vs `SpawnBounds` | Done: `SpawnBounds` is the only bounds, in the engine and in the export | One concept: `SpawnBounds` |
-| `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner` | Not started: all three still exist | Removed; base positioning covers it |
+| `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner` | Done (Removed): the settings gump's smart toggle is now a spiral-scan toggle (`Spawner.UseSpiralScan`) | Removed; base positioning covers it |
 
 ### 5.5 Loot
 

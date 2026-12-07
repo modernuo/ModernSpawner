@@ -5,12 +5,12 @@ How a spawner owns its entries and spawns them, and the entry-ownership design (
 
 ## 1. Core as built (`Core/`)
 
-`ModernSpawner` derives from `Spawner` and adds 29 serialized fields (v0, orders 0–28): `_spawnEntries`
-(`List<ModernSpawnerEntry>`, field 0), four script source strings (1–4), three positioning flags (5–7), the
-trigger definition list and the `TriggerActivated` flag (8–9), `_notes` (10), five fields of cycle-mode
-state (11–15), and the D2 trigger runtime — the pending-cycle queue (16), `MaxPendingCycles` (17), the
-refractory range and its absolute deadline (18–20) and the per-definition state list (21) — then the
-last sequence advance (22) and the last editor of each of the four hook scripts (23–26), and the behaviour's name and settings (27–28, `[SaveFlag]`, so a
+`ModernSpawner` derives from `Spawner` and adds 27 serialized fields (v0, orders 0–26): `_spawnEntries`
+(`List<ModernSpawnerEntry>`, field 0), four script source strings (1–4), `ReturnToSpawnOnIdle` (5), the
+trigger definition list and the `TriggerActivated` flag (6–7), `_notes` (8), five fields of cycle-mode
+state (9–13), and the D2 trigger runtime — the pending-cycle queue (14), `MaxPendingCycles` (15), the
+refractory range and its absolute deadline (16–18) and the per-definition state list (19) — then the
+last sequence advance (20) and the last editor of each of the four hook scripts (21–24), and the behaviour's name and settings (25–26, `[SaveFlag]`, so a
 spawner without a behaviour writes nothing for them; see `script-language.md` §9).
 `ModernSpawnerEntry` derives from `SpawnerEntry` and adds 14 extra fields (0–13): scripts, delays,
 positioning rule, group, LOS, area offset, range, loot template, subgroup, `NextEligible` and the last
@@ -36,7 +36,7 @@ mode (`SpawnWeightedOne` for Random/Sequential, `SpawnAllEntries` for `AllEntrie
 with plain `for` loops, filtering on `IsEligible && (bypassDeadlines || entry.IsDue(now))`, and calls the
 base `Spawn(entry, out flags)` for the chosen entry. That base call positions the entity through the
 entry-aware `GetSpawnPosition(entry, spawned, map)` override (entry `PositioningRule`, else the entry's
-`SpawnAreaOffset`, else the spawner's own positioning) and, once placed, calls `OnSpawned(entry, spawned)`
+`SpawnAreaOffset`, else ModernUO's base positioning) and, once placed, calls `OnSpawned(entry, spawned)`
 to apply the entry's loot template and `OnSpawnScript`. An **action entry** (`IsActionEntry`: empty `SpawnedName`) skips `Spawn(entry, out flags)`.
 It runs the entry condition, then the spawn script with `target = nil`, and counts as placed with
 `Valid = None`. It never joins `Spawned`, so it never fills and is not part of `Count`; with no spawn script it
