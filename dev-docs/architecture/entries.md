@@ -5,13 +5,14 @@ How a spawner owns its entries and spawns them, and the entry-ownership design (
 
 ## 1. Core as built (`Core/`)
 
-`ModernSpawner` derives from `Spawner` and adds 27 serialized fields (v0, orders 0–26): `_spawnEntries`
+`ModernSpawner` derives from `Spawner` and adds 28 serialized fields (v0, orders 0–27): `_spawnEntries`
 (`List<ModernSpawnerEntry>`, field 0), four script source strings (1–4), `ReturnToSpawnOnIdle` (5), the
 trigger definition list and the `TriggerActivated` flag (6–7), `_notes` (8), five fields of cycle-mode
 state (9–13), and the D2 trigger runtime — the pending-cycle queue (14), `MaxPendingCycles` (15), the
 refractory range and its absolute deadline (16–18) and the per-definition state list (19) — then the
 last sequence advance (20) and the last editor of each of the four hook scripts (21–24), and the behaviour's name and settings (25–26, `[SaveFlag]`, so a
-spawner without a behaviour writes nothing for them; see `script-language.md` §9).
+spawner without a behaviour writes nothing for them; see `script-language.md` §9), and the spawn region's name (27,
+`[SaveFlag]`; see `positioning-loot.md` §1).
 `ModernSpawnerEntry` derives from `SpawnerEntry` and adds 14 extra fields (0–13): scripts, delays,
 positioning rule, group, LOS, area offset, range, loot template, subgroup, `NextEligible` and the last
 editor of each of its two scripts (12–13) — the six `SpawnerEntry` fields and the `Disabled` flag come from

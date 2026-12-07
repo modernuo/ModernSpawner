@@ -23,7 +23,8 @@ Three formats:
   Done: the own JSON format (`modernspawner/v1/spawner.json`) is removed and the commands and gumps read
   and write the DTO; a file in the old shape is refused with a "re-export" message. `maxPendingCycles` and
   the entry `spawnRange` are always written, because their defaults (1, -1) are not their types' defaults.
-  `useSpiralScan` carries the inherited `Spawner.UseSpiralScan`, which the base `SpawnerDto` does not.
+  `useSpiralScan` carries the inherited `Spawner.UseSpiralScan`, which the base `SpawnerDto` does not, and
+  `spawnRegion` the spawn region's name, kept on import even when the importing shard lacks the region.
 - **Entry `Properties`** use ModernUO's `Name Value` syntax everywhere. Done: `PropertyBuilderGump` reads and
   writes it, and a random range row becomes a `target.Str = random(80, 120)` line at the top of the entry's OnSpawn
   script. The builder owns only lines of exactly that form: on Apply it replaces them and keeps every other line

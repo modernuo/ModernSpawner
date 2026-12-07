@@ -43,7 +43,7 @@ Players never interact with it directly; they experience its output.
 
 - **G1** Spawn any `Mobile` or `Item` type with constructor parameters and property overrides, using ModernUO's own entry semantics.
 - **G2** Triggers: proximity, speech, kill, skill use, game-time window, wall-clock window, external (`Trigger()` from scripts/commands). Triggers can *gate* a spawner (no spawning until triggered) or *fire* a spawn cycle.
-- **G3** Positioning: keep every stock ModernUO positioning guarantee (sector cache, spiral scan, house blocking, multi-Z) and add named rules per entry (waypoint, relative, player-relative, absolute, perimeter, row/column fill, tile filters, water, near/avoid water, at-item, region).
+- **G3** Positioning: keep every stock ModernUO positioning guarantee (sector cache, spiral scan, house blocking, multi-Z) and add named rules per entry (waypoint, relative, player-relative, absolute, perimeter, row/column fill, tile filters, water, near/avoid water, at-item), plus a spawn region that replaces a spawner's bounds as the area it spawns into.
 - **G4** One script language for spawner hooks (activate/deactivate/before/after spawn), entry hooks (spawn/despawn), and entry conditions, with compile-time validation and errors visible to staff.
 - **G5** Sequenced encounters: subgroups, Sequential and Group cycle modes, hold/advance/reset, per-entry delays.
 - **G6** Loot templates applied at spawn, loaded from data files, editable without code.
@@ -120,7 +120,7 @@ Players never interact with it directly; they experience its output.
 | Per-entry rule reachable | Done | Entry known before positioning (**D1** makes this natural) |
 | Rule parameters | Done: each rule checks its parameters once and the entry keeps the parsed rule; the gumps refuse a rule that does not parse, with the error; a DTO import keeps it and logs it | Parsed once, cached on the entry, validated in gumps/importers |
 | `player_relative` | Done | Receives the triggering mobile |
-| Region rule, `#ITEMID`/`#NOITEMID`, no-surface `*` | Not started: no region rule or `#ITEMID`/`#NOITEMID` (`tiles`/`notiles` filter tile ids); `*` correctly absent | Region rule yes; item-id filters yes; `*` no |
+| Spawn region, `#ITEMID`/`#NOITEMID`, no-surface `*` | Done: a spawner-level `SpawnRegionName` replaces `SpawnBounds` as the spawner's area (base positioning, the area rules, and each creature's home), set in the settings gump, `[props`, the DTO (`spawnRegion`) and from XmlSpawner's `RegionName`; `items:`/`noitems:` filter by item id over statics and dynamic items, and all four id filters take `lo-hi` ranges; `*` correctly absent | A region (a spawner setting: in XmlSpawner it excludes the bounds); item-id filters yes; `*` no |
 | Row/column fill state | Done: per-spawner counters, not saved, cleared by `Reset()` | Stored on the spawner, reset on Reset/Delete |
 | `SpawnArea` vs `SpawnBounds` | Done: `SpawnBounds` is the only bounds, in the engine and in the export | One concept: `SpawnBounds` |
 | `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner` | Done (Removed): the settings gump's smart toggle is now a spiral-scan toggle (`Spawner.UseSpiralScan`) | Removed; base positioning covers it |
