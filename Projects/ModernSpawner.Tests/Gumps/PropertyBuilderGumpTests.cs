@@ -188,6 +188,19 @@ public sealed class PropertyBuilderGumpTests : IDisposable
     }
 
     [Fact]
+    public void Apply_OddTrailingName_IsRefused()
+    {
+        var entry = PlaceEntry();
+        entry.Properties = "Hue 5 Blessed";
+        var gm = NewConnectedGameMaster();
+
+        Respond(Open(entry), gm, Apply, (NameId, "Hue"), (ValueId, "1150"), (NameId + 1, "Blessed"), (ValueId + 1, ""));
+
+        Assert.Equal("Hue 5 Blessed", entry.Properties);
+        Assert.NotNull(gm.FindGump<PropertyBuilderGump>());
+    }
+
+    [Fact]
     public void Apply_TooManyLines_IsRefused()
     {
         const string script = "sound(1)\nsound(2)\nsound(3)\nsound(4)\nsound(5)\nsound(6)";

@@ -149,6 +149,16 @@ public sealed class PropertyBuilderTextTests
         Assert.Contains("Row 1", error);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Validate_RefusesFixedRowWithoutValue(string value)
+    {
+        // BaseSpawner drops an odd trailing name, but writes Name "" as a pair, which a bool or number refuses.
+        Assert.False(PropertyBuilderText.TryValidate([Fixed("Hue", "5"), Fixed("Blessed", value)], out var error));
+        Assert.Contains("Row 2", error);
+    }
+
     [Fact]
     public void Validate_RefusesMinAboveMax()
     {

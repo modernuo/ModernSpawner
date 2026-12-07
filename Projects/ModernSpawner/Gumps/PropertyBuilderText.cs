@@ -243,7 +243,7 @@ internal static class PropertyBuilderText
 
     /// <summary>
     /// Whether every named row can be written and read back: an identifier name, no two names equal ignoring case
-    /// (as <c>BaseSpawner</c> matches them), a fixed value <see cref="CommandSystem.Split" /> can quote, and a
+    /// (as <c>BaseSpawner</c> matches them), a non-empty fixed value <see cref="CommandSystem.Split" /> can quote, and a
     /// random range whose minimum is not above its maximum. Rows without a name are skipped, as on write.
     /// </summary>
     public static bool TryValidate(List<PropertyRow> rows, out string error)
@@ -279,7 +279,13 @@ internal static class PropertyBuilderText
                     return false;
                 }
             }
-            else if (row.Value is { Length: > 0 } value && (value.AsSpan().Contains('"') || value[^1] == '\\'))
+            else if (string.IsNullOrEmpty(row.Value))
+            {
+                // BaseSpawner drops an odd trailing name, but would apply Name "" as a pair and fail the entry.
+                error = $"Row {i + 1}: {row.Name} has no value.";
+                return false;
+            }
+            else if (row.Value.AsSpan().Contains('"') || row.Value[^1] == '\\')
             {
                 error = $"Row {i + 1}: a value cannot contain a quote or end with a backslash.";
                 return false;
