@@ -40,6 +40,20 @@ public class SpawnerExportData
 
     [JsonPropertyName("options")]
     public OptionsData Options { get; set; }
+
+    /// <summary>The attached behaviour, or null for none.</summary>
+    [JsonPropertyName("behavior")]
+    public BehaviorData Behavior { get; set; }
+}
+
+public class BehaviorData
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; }
+
+    /// <summary><c>Name Value</c> settings, at most 512 characters; longer text is cut on import.</summary>
+    [JsonPropertyName("settings")]
+    public string Settings { get; set; }
 }
 
 public class LocationData

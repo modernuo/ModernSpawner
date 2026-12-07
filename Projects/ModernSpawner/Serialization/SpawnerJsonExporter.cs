@@ -73,6 +73,11 @@ public static class SpawnerJsonExporter
         // Export options
         export.Options = ExportSpawnerOptions(spawner);
 
+        if (spawner.BehaviorName != null)
+        {
+            export.Behavior = new BehaviorData { Name = spawner.BehaviorName, Settings = spawner.BehaviorSettings };
+        }
+
         return export;
     }
 

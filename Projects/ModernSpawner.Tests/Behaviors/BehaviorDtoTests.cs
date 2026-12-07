@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using Server.Engines.ModernSpawner.Behaviors;
 using Server.Engines.ModernSpawner.Scripting.Language;
+using Server.Engines.ModernSpawner.Serialization;
 using Server.Engines.Spawners;
 using Xunit;
 using RecordingBehavior = Server.Engines.ModernSpawner.Tests.Behaviors.SpawnerBehaviorLifecycleTests.RecordingBehavior;
@@ -91,6 +92,41 @@ public sealed class BehaviorDtoTests : IDisposable
 
         Assert.Contains("\"behaviorName\": \"Recording\"", json);
         Assert.Contains("\"behaviorSettings\": \"waves 3\"", json);
+    }
+
+    [Fact]
+    public void OwnJsonRoundTrip_KeepsBehavior()
+    {
+        var spawner = Place();
+        spawner.SetBehaviorFromImport(RecordingBehavior.Name, "waves 3");
+
+        var json = SpawnerJsonExporter.ToJson(spawner);
+        var loaded = Track(SpawnerJsonImporter.CreateSpawner(SpawnerJsonImporter.FromJson(json), Map.Felucca));
+
+        Assert.Equal(RecordingBehavior.Name, loaded.BehaviorName);
+        Assert.Equal("waves 3", loaded.BehaviorSettings);
+        Assert.Equal(3, Assert.IsType<RecordingBehavior>(loaded.Behavior).Waves);
+    }
+
+    [Fact]
+    public void OwnJsonExport_NoBehavior_OmitsIt()
+    {
+        var json = SpawnerJsonExporter.ToJson(Place());
+
+        Assert.DoesNotContain("\"behavior\"", json);
+    }
+
+    [Fact]
+    public void OwnJsonConfigure_WithoutBehavior_KeepsTheSpawnersOwn()
+    {
+        var spawner = Place();
+        spawner.SetBehaviorFromImport(RecordingBehavior.Name, "waves 3");
+        var data = SpawnerJsonImporter.FromJson(SpawnerJsonExporter.ToJson(Place()));
+
+        SpawnerJsonImporter.ConfigureSpawner(spawner, data);
+
+        Assert.Equal(RecordingBehavior.Name, spawner.BehaviorName);
+        Assert.IsType<RecordingBehavior>(spawner.Behavior);
     }
 
     private ModernSpawner RoundTrip(ModernSpawner spawner, out string json)

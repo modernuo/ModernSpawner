@@ -146,6 +146,8 @@ public static class SpawnerJsonImporter
             ImportSpawnerOptions(spawner, data.Options);
         }
 
+        ImportBehavior(spawner, data.Behavior);
+
         // The spawner was constructed running, so OnStarted never ran for the imported definitions.
         // Options carry TriggerActivated, so this has to come after them.
         spawner.EnsureTriggersActive();
@@ -221,6 +223,8 @@ public static class SpawnerJsonImporter
         {
             ImportSpawnerOptions(spawner, data.Options);
         }
+
+        ImportBehavior(spawner, data.Behavior);
 
         // Re-register: the definitions were replaced wholesale and TriggerActivated may have changed.
         spawner.EnsureTriggersActive();
@@ -409,6 +413,15 @@ public static class SpawnerJsonImporter
         if (!string.IsNullOrEmpty(scripts.OnAfterSpawn))
         {
             spawner.SetScriptFromImport(SpawnerScriptHook.AfterSpawn, scripts.OnAfterSpawn, scripts.OnAfterSpawnEditor);
+        }
+    }
+
+    // Like the scripts: a file without a behaviour keeps the spawner's own.
+    private static void ImportBehavior(ModernSpawner spawner, BehaviorData behavior)
+    {
+        if (behavior != null)
+        {
+            spawner.SetBehaviorFromImport(behavior.Name, behavior.Settings);
         }
     }
 
