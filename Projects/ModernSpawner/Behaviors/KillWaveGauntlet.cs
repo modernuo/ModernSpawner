@@ -150,7 +150,7 @@ public sealed class KillWaveGauntlet : SpawnerBehavior
                 boss.SpawnedDeath += OnBossDeath;
 
                 // Serials are shard-local, so after a cross-shard import one may now name a different spawner.
-                Logger.Warning(
+                Logger.Information(
                     "Gauntlet on spawner {Serial} resolved boss {Boss} at {Location}; check it is the intended spawner",
                     Spawner.Serial,
                     serials[i],

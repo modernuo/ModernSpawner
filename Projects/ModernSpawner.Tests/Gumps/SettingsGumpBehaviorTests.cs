@@ -178,7 +178,7 @@ public sealed class SettingsGumpBehaviorTests : IDisposable
 
     private static void Respond(ModernSpawner spawner, Mobile from, params (int Id, string Text)[] fields)
     {
-        // The gump compares what comes back with what it rendered, so it is built first, as sending would.
+        // Built first, as sending would: rendering decides whether the settings field is editable.
         var gump = new SpawnerSettingsGump(spawner, true);
         GumpLayout.Compile(gump);
 
