@@ -252,6 +252,16 @@ public partial class ModernSpawner : Spawner
 
     private bool ShouldSerializeBehaviorSettings() => _behaviorSettings != null;
 
+    /// <summary>
+    /// The name of the region this spawner spawns into instead of its bounds, or null. Looked up on the spawner's map;
+    /// while it does not resolve, the spawner uses its bounds.
+    /// </summary>
+    [SerializableField(27, allowFieldChange: nameof(NormalizeSpawnRegionName), fieldChanged: nameof(OnSpawnRegionNameChanged))]
+    [SaveFlag(nameof(ShouldSerializeSpawnRegionName))]
+    [InvalidateProperties]
+    [SerializedCommandProperty(AccessLevel.GameMaster)]
+    private string _spawnRegionName;
+
     // Trigger state flags - set by TriggerSystem when triggers are registered/unregistered
     private bool _hasSpeechTriggers;
     private bool _hasProximityTriggers;
@@ -1090,46 +1100,6 @@ public partial class ModernSpawner : Spawner
         return current;
     }
 
-    /// <summary>
-    /// A uniformly random x,y inside the area this spawner spawns into, for the rules that search it for a spot.
-    /// With no bounds, the spawner's own tile.
-    /// </summary>
-    internal Point2D RandomAreaPoint()
-    {
-        var bounds = SpawnBounds;
-        if (bounds == default)
-        {
-            return new Point2D(X, Y);
-        }
-
-        // End is exclusive, as in base positioning.
-        return new Point2D(
-            Utility.RandomMinMax(bounds.Start.X, bounds.End.X - 1),
-            Utility.RandomMinMax(bounds.Start.Y, bounds.End.Y - 1)
-        );
-    }
-
-    /// <summary>
-    /// The rectangles of the area this spawner spawns into, for rules that list what is in it. With no bounds, the
-    /// spawner's own tile.
-    /// </summary>
-    internal ReadOnlySpan<Rectangle3D> AreaRectangles
-    {
-        get
-        {
-            if (SpawnBounds == default)
-            {
-                _ownTileBounds = new Rectangle3D(X, Y, Z, 1, 1, 1);
-                return new ReadOnlySpan<Rectangle3D>(ref _ownTileBounds);
-            }
-
-            return GetAllSpawnBounds();
-        }
-    }
-
-    // Backing store for AreaRectangles' one-tile span, so it allocates nothing.
-    private Rectangle3D _ownTileBounds;
-
     private void ResetFillIndices()
     {
         _rowFillIndex = 0;
@@ -1147,6 +1117,8 @@ public partial class ModernSpawner : Spawner
         {
             return Location;
         }
+
+        RefreshSpawnRegion();
 
         if (entry is ModernSpawnerEntry modern)
         {
@@ -1199,6 +1171,7 @@ public partial class ModernSpawner : Spawner
     protected override void OnSpawned(SpawnerEntry entry, ISpawnable spawned)
     {
         SpawnerMetrics.RecordEntitySpawned();
+        ApplyRegionHome(spawned);
 
         if (entry is not ModernSpawnerEntry modern)
         {
@@ -1241,6 +1214,11 @@ public partial class ModernSpawner : Spawner
     {
         base.GetSpawnerProperties(list);
 
+        if (_spawnRegionName != null)
+        {
+            list.Add(1050039, $"{"region:"}	{_spawnRegionName}");
+        }
+
         if (_triggerActivated)
         {
             list.Add(1050039, $"{"pending:"}\t{PendingCycleCount}");
@@ -1270,7 +1248,12 @@ public partial class ModernSpawner : Spawner
     /// registration and gate hydration happen. Nothing on this path spawns.
     /// </summary>
     [AfterDeserialization(false)]
-    private void AfterWorldLoad() => OnWorldLoaded();
+    private void AfterWorldLoad()
+    {
+        // Regions are all registered by now; resolving earlier could miss one that loads with the world.
+        ResolveSpawnRegion(true);
+        OnWorldLoaded();
+    }
 
     /// <summary>
     /// Copies the modern fields the dupe contract cannot reach. The base override copies the entries;
@@ -1341,6 +1324,12 @@ public partial class ModernSpawner : Spawner
     public override void OnMapChange()
     {
         base.OnMapChange();
+
+        // A region name is looked up on the spawner's map.
+        if (_spawnRegionName != null)
+        {
+            ResolveSpawnRegion(true);
+        }
 
         // A3 lists a map change alongside a definition change: a game-time gate reads the clock of the
         // map it stands on, so a spawner that moves has to recompute its window rather than keep the
