@@ -47,6 +47,20 @@ public sealed class SettingsGumpBehaviorTests : IDisposable
     }
 
     [Fact]
+    public void SpiralScanToggle_FlipsUseSpiralScan()
+    {
+        var spawner = Place();
+        var gm = NewConnectedGameMaster();
+        Assert.False(spawner.UseSpiralScan);
+
+        Press(spawner, gm, SpawnerSettingsGump.ButtonId_ToggleSpiralScan);
+        Assert.True(spawner.UseSpiralScan);
+
+        Press(spawner, gm, SpawnerSettingsGump.ButtonId_ToggleSpiralScan);
+        Assert.False(spawner.UseSpiralScan);
+    }
+
+    [Fact]
     public void Save_AttachesBehavior()
     {
         var spawner = Place();
@@ -176,7 +190,10 @@ public sealed class SettingsGumpBehaviorTests : IDisposable
     private static GumpElement Entry(GumpLayout layout, int textId) =>
         Assert.Single(layout.Elements, e => e.Name == "textentrylimited" && e.Args[5] == textId);
 
-    private static void Respond(ModernSpawner spawner, Mobile from, params (int Id, string Text)[] fields)
+    private static void Respond(ModernSpawner spawner, Mobile from, params (int Id, string Text)[] fields) =>
+        Press(spawner, from, Save, fields);
+
+    private static void Press(ModernSpawner spawner, Mobile from, int button, params (int Id, string Text)[] fields)
     {
         // Built first, as sending would: rendering decides whether the settings field is editable.
         var gump = new SpawnerSettingsGump(spawner, true);
@@ -193,7 +210,7 @@ public sealed class SettingsGumpBehaviorTests : IDisposable
             block.AddRange(bytes);
         }
 
-        gump.OnResponse(from.NetState, new RelayInfo(Save, ReadOnlySpan<int>.Empty, ids, ranges, block.ToArray()));
+        gump.OnResponse(from.NetState, new RelayInfo(button, ReadOnlySpan<int>.Empty, ids, ranges, block.ToArray()));
     }
 
     private ModernSpawner Place()

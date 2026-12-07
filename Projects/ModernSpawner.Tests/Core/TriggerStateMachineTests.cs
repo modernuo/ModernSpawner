@@ -1816,7 +1816,7 @@ public class TriggerStateMachineTests
     /// A positioning rule that records what the cycle body could see when it asked for a position.
     /// Registered like any other rule, so it runs exactly where <c>player_relative</c> would.
     /// </summary>
-    private sealed class DispatchProbeRule : IPositioningRule
+    private sealed class DispatchProbeRule : SimplePositioningRule
     {
         /// <summary>The rule name entries reference.</summary>
         public static readonly string Name = "d2_dispatch_probe";
@@ -1826,10 +1826,10 @@ public class TriggerStateMachineTests
         static DispatchProbeRule() => PositioningRules.Register(new DispatchProbeRule());
 
         /// <inheritdoc />
-        public string RuleName => Name;
+        public override string RuleName => Name;
 
         /// <inheritdoc />
-        public string Description => "Test probe: records dispatch state and the triggering mobile.";
+        public override string Description => "Test probe: records dispatch state and the triggering mobile.";
 
         /// <summary>How many times the probe ran for the watched spawner.</summary>
         public static int Calls { get; private set; }
@@ -1858,7 +1858,7 @@ public class TriggerStateMachineTests
         }
 
         /// <inheritdoc />
-        public Point3D GetPosition(PositioningContext context)
+        public override Point3D GetPosition(in PositioningContext context)
         {
             if (context.Spawner == _watched)
             {
@@ -1867,7 +1867,7 @@ public class TriggerStateMachineTests
                 LastTriggeringMobile = context.TriggeringMobile;
             }
 
-            // Point3D.Zero falls through to the default positioner, so the spawn still lands.
+            // Point3D.Zero falls through to base positioning, so the spawn still lands.
             return Point3D.Zero;
         }
     }
@@ -1876,7 +1876,7 @@ public class TriggerStateMachineTests
     /// A positioning rule that raises a real proximity event from inside the cycle it is positioning
     /// for, which is the reentrancy §5 bounds: the event must queue rather than nest.
     /// </summary>
-    private sealed class ReentrantProbeRule : IPositioningRule
+    private sealed class ReentrantProbeRule : SimplePositioningRule
     {
         /// <summary>The rule name entries reference.</summary>
         public static readonly string Name = "d2_reentrant_probe";
@@ -1887,10 +1887,10 @@ public class TriggerStateMachineTests
         static ReentrantProbeRule() => PositioningRules.Register(new ReentrantProbeRule());
 
         /// <inheritdoc />
-        public string RuleName => Name;
+        public override string RuleName => Name;
 
         /// <inheritdoc />
-        public string Description => "Test probe: raises a proximity event from inside a cycle.";
+        public override string Description => "Test probe: raises a proximity event from inside a cycle.";
 
         /// <summary>Whether every nested event stayed queued instead of spawning inside its cycle.</summary>
         public static bool NeverNested { get; private set; } = true;
@@ -1914,7 +1914,7 @@ public class TriggerStateMachineTests
         }
 
         /// <inheritdoc />
-        public Point3D GetPosition(PositioningContext context)
+        public override Point3D GetPosition(in PositioningContext context)
         {
             var spawner = context.Spawner;
             if (spawner != _watched || _mover == null)
@@ -1939,7 +1939,7 @@ public class TriggerStateMachineTests
     /// from inside the cycle it is positioning for. Unlike the proximity probe this needs no trigger
     /// definitions, so the spawner it watches ticks on its own timer.
     /// </summary>
-    private sealed class ExternalTriggerProbeRule : IPositioningRule
+    private sealed class ExternalTriggerProbeRule : SimplePositioningRule
     {
         /// <summary>The rule name entries reference.</summary>
         public static readonly string Name = "d2_external_trigger_probe";
@@ -1949,10 +1949,10 @@ public class TriggerStateMachineTests
         static ExternalTriggerProbeRule() => PositioningRules.Register(new ExternalTriggerProbeRule());
 
         /// <inheritdoc />
-        public string RuleName => Name;
+        public override string RuleName => Name;
 
         /// <inheritdoc />
-        public string Description => "Test probe: calls Trigger() from inside a cycle.";
+        public override string Description => "Test probe: calls Trigger() from inside a cycle.";
 
         /// <summary>Starts raising external events for one spawner.</summary>
         /// <param name="spawner">The spawner whose cycles raise the event.</param>
@@ -1966,7 +1966,7 @@ public class TriggerStateMachineTests
         public static void Reset() => _watched = null;
 
         /// <inheritdoc />
-        public Point3D GetPosition(PositioningContext context)
+        public override Point3D GetPosition(in PositioningContext context)
         {
             if (context.Spawner == _watched)
             {

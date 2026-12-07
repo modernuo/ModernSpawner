@@ -4,11 +4,18 @@ Spawn positioning rules and loot templates, as built and target. Part of the [ar
 
 ## 1. Positioning as built (`Positioning/`)
 
-`PositioningRules` is a name→`IPositioningRule` registry with 14 rules. `ModernSpawner.GetSpawnPosition`
-replaces the base implementation entirely (losing `SpawnPositionMode`, sector cache, spiral scan, house
-blocking, multi-Z search) with: entry rule → entry offset → spawn bounds random → "smart" random → random.
+`PositioningRules` is a name→`IPositioningRule` registry with 14 rules. A rule checks its parameter text once, in
+`TryParse`, and returns an immutable `ParsedPositioningRule`; an entry keeps that in a `PositioningSlot` beside its
+`PositioningRule` string and parses again only when the string changes, so a spawn never parses text. Text that does
+not parse is refused by the gumps with the parse error, kept as it came by a DTO import, and logged once.
+`ModernSpawner.GetSpawnPosition(entry, spawned, map)` tries the entry's parsed rule, then its `SpawnAreaOffset`,
+then ModernUO's base `GetSpawnPosition`: a rule that does not parse or finds no spot (`Point3D.Zero`) falls through,
+so spawns keep the base sector cache, spiral scan (`Spawner.UseSpiralScan`, a settings-gump toggle and the DTO's
+`useSpiralScan`), `SpawnPositionMode`, house blocking and multi-Z search. Rules get a `readonly struct
+PositioningContext` by reference. `row_fill` and `column_fill` take their next grid cell from per-spawner counters
+(`NextFillIndex`), which are not saved and which `Reset()` clears.
 There is no separate `SpawnArea` any more: `Spawner.SpawnBounds` is the one bounds, and `HomeRange` is a
-computed view over it (its setter rewrites `SpawnBounds`), so the bounds branch is the normal path.
+computed view over it (its setter rewrites `SpawnBounds`); base positioning draws its random tries from it.
 
 ## 2. Loot as built (`Loot/`)
 
@@ -19,12 +26,6 @@ entity.
 
 ## 3. Target
 
-- `GetSpawnPosition(entry, spawned, map)`: if `entry.PositioningRule` is set, run the parsed rule (cached
-  `ParsedRule` on the entry) with a `PositioningContext` carrying the triggering mobile; otherwise
-  `base.GetSpawnPosition`. Spiral scanning is a `Spawner` capability (`SupportsSpiralScan`), not a
-  `BaseSpawner` one; `ModernSpawner` opts in explicitly (or derives from `Spawner`, to be decided with D1).
-  Remove `UseSmartPositioning`, `MaxZDelta`, `DefaultPositioner`, `_spawnArea` (use `SpawnBounds`), and the
-  two duplicate `IsValidWater` copies.
-- Rules validate their parameters at parse time; row/column indices live on the spawner.
+- A region rule and item-id filters (`#ITEMID`/`#NOITEMID`); the no-surface `*` stays out.
 - Loot templates load from `Distribution/Data/ModernSpawner/Loot/` in `Configure()` (files are small;
   synchronous is acceptable at startup) and via `[LootTemplates reload` (off-loop parse, on-loop swap).

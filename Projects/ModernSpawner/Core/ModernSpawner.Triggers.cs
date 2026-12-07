@@ -514,6 +514,7 @@ public partial class ModernSpawner
     public override void Reset()
     {
         base.Reset();
+        ResetFillIndices();
 
         ClearPendingCycles();
         ClearRunNow();

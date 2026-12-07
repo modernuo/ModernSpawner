@@ -50,9 +50,8 @@ public sealed class SpawnerDtoRoundTripTests : IDisposable
         spawner.MinDelay = TimeSpan.FromMinutes(3);
         spawner.MaxDelay = TimeSpan.FromMinutes(7);
         spawner.SpawnBounds = new Rectangle3D(1490, 1480, -10, 25, 30, 40);
-        spawner.UseSmartPositioning = false;
+        spawner.UseSpiralScan = true;
         spawner.ReturnToSpawnOnIdle = true;
-        spawner.MaxZDelta = 0;
         spawner.Notes = "keep me";
         spawner.ModernEntries[0].Properties = "Hue 0x8000";
         spawner.AddModernEntry("Bird", maxCount: 2).Subgroup = 3;
@@ -69,9 +68,8 @@ public sealed class SpawnerDtoRoundTripTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(3), loaded.MinDelay);
         Assert.Equal(TimeSpan.FromMinutes(7), loaded.MaxDelay);
         Assert.Equal(spawner.SpawnBounds, loaded.SpawnBounds);
-        Assert.False(loaded.UseSmartPositioning);
+        Assert.True(loaded.UseSpiralScan);
         Assert.True(loaded.ReturnToSpawnOnIdle);
-        Assert.Equal(0, loaded.MaxZDelta);
         Assert.Equal("keep me", loaded.Notes);
         Assert.Equal("Hue 0x8000", loaded.ModernEntries[0].Properties);
         Assert.Equal([0, 3, 7], loaded.ModernEntries.Select(e => e.Subgroup));
@@ -81,6 +79,25 @@ public sealed class SpawnerDtoRoundTripTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(10), loaded.SequentialResetTime);
         Assert.Equal(1, loaded.SequentialResetTo);
         Assert.True(loaded.HoldSequence);
+    }
+
+    [Fact]
+    public void Dto_WithRemovedPositioningFields_StillImports()
+    {
+        var spawner = Place();
+        spawner.Name = "older file";
+        var json = SpawnerJsonSerializer.SerializeCompact<List<SpawnerDto>>([spawner.ToDto()]);
+        Assert.DoesNotContain("useSmartPositioning", json);
+        Assert.DoesNotContain("maxZDelta", json);
+
+        var older = json.Replace("\"name\":", "\"useSmartPositioning\":false,\"maxZDelta\":5,\"name\":");
+        Assert.Contains("maxZDelta", older);
+
+        var dtos = JsonSerializer.Deserialize<List<SpawnerDto>>(older, SpawnerJsonSerializer.Options);
+        var loaded = (ModernSpawner)Assert.Single(dtos).ToSpawner();
+        _spawners.Add(loaded);
+
+        Assert.Equal("older file", loaded.Name);
     }
 
     [Fact]
@@ -98,15 +115,12 @@ public sealed class SpawnerDtoRoundTripTests : IDisposable
     }
 
     [Fact]
-    public void Dto_DefaultOptions_RandomOmitted_PositioningAlwaysWritten()
+    public void Dto_DefaultOptions_AreOmitted()
     {
         RoundTrip(Place(), out var json);
 
-        // Random is the default and written as nothing; the two positioning options are always written, because
-        // their defaults are not their types' defaults.
         Assert.DoesNotContain("cycleMode", json);
-        Assert.Contains("\"useSmartPositioning\": true", json);
-        Assert.Contains("\"maxZDelta\": 20", json);
+        Assert.DoesNotContain("useSpiralScan", json);
     }
 
     [Fact]

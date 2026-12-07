@@ -1,37 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Server.Engines.ModernSpawner.Positioning;
 
 /// <summary>
-/// Registry for named positioning rules.
-/// Allows spawner entries to reference positioning rules by name.
-/// Rules can include parameters: "relative:5,10" parses as rule="relative", params="5,10"
+/// Registry for named positioning rules. An entry's rule text is <c>name</c> or <c>name:parameters</c>;
+/// <see cref="TryParse" /> turns it into a <see cref="ParsedPositioningRule" /> once, and the entry keeps that.
 /// </summary>
 public static class PositioningRules
 {
     private static readonly Dictionary<string, IPositioningRule> _rules =
         new(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly ISpawnPositioner _defaultPositioner = DefaultPositioner.Instance;
-
     static PositioningRules()
     {
-        // Register built-in rules
         Register(new NearWaterRule());
         Register(new AvoidWaterRule());
         Register(new CenteredRule());
         Register(new PerimeterRule());
 
-        // Advanced positioners
         Register(new WaypointPositioner());
         Register(new RelativePositioner());
         Register(new PlayerRelativePositioner());
         Register(new AbsolutePositioner());
-        Register(new RowFillPositioner());
-        Register(new ColumnFillPositioner());
-        Register(new TileFilterPositioner());
-        Register(new NoTilesPositioner());
+        Register(new FillPositioner("row_fill", FillAxis.Row));
+        Register(new FillPositioner("column_fill", FillAxis.Column));
+        Register(new TileFilterPositioner("tiles", true));
+        Register(new TileFilterPositioner("notiles", false));
         Register(new WaterOnlyPositioner());
         Register(new ItemLocationPositioner());
     }
@@ -86,40 +82,119 @@ public static class PositioningRules
     }
 
     /// <summary>
-    /// Gets a position using a named rule, or falls back to default positioning.
-    /// Rule string can include parameters: "relative:5,10"
+    /// Parses an entry's rule text. Returns false, with a message for staff, for blank text, an unknown rule name
+    /// or parameters the rule refuses.
     /// </summary>
-    public static Point3D GetPosition(string ruleString, PositioningContext context)
+    public static bool TryParse(string ruleText, out ParsedPositioningRule rule, out string error)
     {
-        var (ruleName, parameters) = ParseRuleString(ruleString);
-
-        var rule = GetRule(ruleName);
-        if (rule != null)
+        var (ruleName, parameters) = ParseRuleString(ruleText);
+        if (string.IsNullOrEmpty(ruleName))
         {
-            // Set parameters on context
-            context.Parameters = parameters;
+            rule = null;
+            error = "No positioning rule name given.";
+            return false;
+        }
 
-            var position = rule.GetPosition(context);
-            if (position != Point3D.Zero)
+        var named = GetRule(ruleName);
+        if (named == null)
+        {
+            rule = null;
+            error = $"Unknown positioning rule '{ruleName}'.";
+            return false;
+        }
+
+        if (named.TryParse(parameters, out rule, out error) && rule != null)
+        {
+            return true;
+        }
+
+        rule = null;
+        error ??= $"The {named.RuleName} rule refused its parameters.";
+        return false;
+    }
+}
+
+/// <summary>Parameter parsing shared by the built-in rules; runs only when a rule is parsed.</summary>
+internal static class PositioningParameters
+{
+    /// <summary>Reads <c>x,y</c> or <c>x,y,z</c>; a missing z is 0.</summary>
+    public static bool TryParsePoint(string ruleName, string parameters, out Point3D point, out string error)
+    {
+        point = Point3D.Zero;
+        Span<int> values = stackalloc int[3];
+        var count = 0;
+        var rest = parameters.AsSpan();
+
+        while (true)
+        {
+            var comma = rest.IndexOf(',');
+            var part = (comma < 0 ? rest : rest[..comma]).Trim();
+            rest = comma < 0 ? default : rest[(comma + 1)..];
+
+            if (count == 3 || !int.TryParse(part, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out values[count]))
             {
-                return position;
+                error = $"The {ruleName} rule takes x,y or x,y,z whole numbers.";
+                return false;
+            }
+
+            count++;
+            if (comma < 0)
+            {
+                break;
             }
         }
 
-        // Fall back to default positioner
-        return _defaultPositioner.GetPosition(context);
+        if (count < 2)
+        {
+            error = $"The {ruleName} rule takes x,y or x,y,z whole numbers.";
+            return false;
+        }
+
+        point = new Point3D(values[0], values[1], values[2]);
+        error = null;
+        return true;
+    }
+
+    /// <summary>Reads one or more comma-separated land tile ids, decimal or 0x hex.</summary>
+    public static bool TryParseTileIds(string ruleName, string parameters, out int[] ids, out string error)
+    {
+        ids = null;
+        var rest = parameters.AsSpan();
+        var count = rest.Count(',') + 1;
+        var parsed = new int[count];
+
+        for (var i = 0; i < count; i++)
+        {
+            var comma = rest.IndexOf(',');
+            var part = (comma < 0 ? rest : rest[..comma]).Trim();
+            rest = comma < 0 ? default : rest[(comma + 1)..];
+
+            var ok = part.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                ? int.TryParse(part[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out parsed[i])
+                : int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out parsed[i]);
+
+            if (!ok)
+            {
+                error = $"The {ruleName} rule takes one or more tile ids, such as {ruleName}:0x3,17.";
+                return false;
+            }
+        }
+
+        ids = parsed;
+        error = null;
+        return true;
     }
 }
 
 /// <summary>
 /// Positioning rule that tries to spawn near water.
 /// </summary>
-public class NearWaterRule : IPositioningRule
+public class NearWaterRule : SimplePositioningRule
 {
-    public string RuleName => "near_water";
-    public string Description => "Spawns entities near water tiles";
+    public override string RuleName => "near_water";
+    public override string Description => "Spawns entities near water tiles";
 
-    public Point3D GetPosition(PositioningContext context)
+    public override Point3D GetPosition(in PositioningContext context)
     {
         var spawner = context.Spawner;
         var map = context.Map;
@@ -132,14 +207,14 @@ public class NearWaterRule : IPositioningRule
         var homeRange = spawner.HomeRange;
         var spawnerLoc = spawner.Location;
 
-        for (var i = 0; i < context.MaxAttempts; i++)
+        for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
             var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
             var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
             var z = map.GetAverageZ(x, y);
 
             // Check if this position is near water (within 3 tiles)
-            if (IsNearWater(map, x, y, z, 3))
+            if (IsNearWater(map, x, y, 3))
             {
                 if (map.CanSpawnMobile(x, y, z))
                 {
@@ -151,7 +226,7 @@ public class NearWaterRule : IPositioningRule
         return Point3D.Zero;
     }
 
-    private static bool IsNearWater(Map map, int x, int y, int z, int range)
+    private static bool IsNearWater(Map map, int x, int y, int range)
     {
         for (var dx = -range; dx <= range; dx++)
         {
@@ -183,12 +258,12 @@ public class NearWaterRule : IPositioningRule
 /// <summary>
 /// Positioning rule that avoids spawning in or near water.
 /// </summary>
-public class AvoidWaterRule : IPositioningRule
+public class AvoidWaterRule : SimplePositioningRule
 {
-    public string RuleName => "avoid_water";
-    public string Description => "Spawns entities away from water tiles";
+    public override string RuleName => "avoid_water";
+    public override string Description => "Spawns entities away from water tiles";
 
-    public Point3D GetPosition(PositioningContext context)
+    public override Point3D GetPosition(in PositioningContext context)
     {
         var spawner = context.Spawner;
         var map = context.Map;
@@ -201,7 +276,7 @@ public class AvoidWaterRule : IPositioningRule
         var homeRange = spawner.HomeRange;
         var spawnerLoc = spawner.Location;
 
-        for (var i = 0; i < context.MaxAttempts; i++)
+        for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
             var x = spawnerLoc.X + (Utility.Random(homeRange * 2 + 1) - homeRange);
             var y = spawnerLoc.Y + (Utility.Random(homeRange * 2 + 1) - homeRange);
@@ -241,12 +316,12 @@ public class AvoidWaterRule : IPositioningRule
 /// <summary>
 /// Positioning rule that spawns at or very close to the spawner's location.
 /// </summary>
-public class CenteredRule : IPositioningRule
+public class CenteredRule : SimplePositioningRule
 {
-    public string RuleName => "centered";
-    public string Description => "Spawns entities at or very close to spawner location";
+    public override string RuleName => "centered";
+    public override string Description => "Spawns entities at or very close to spawner location";
 
-    public Point3D GetPosition(PositioningContext context)
+    public override Point3D GetPosition(in PositioningContext context)
     {
         var spawner = context.Spawner;
         var map = context.Map;
@@ -284,12 +359,12 @@ public class CenteredRule : IPositioningRule
 /// <summary>
 /// Positioning rule that spawns entities around the perimeter of the home range.
 /// </summary>
-public class PerimeterRule : IPositioningRule
+public class PerimeterRule : SimplePositioningRule
 {
-    public string RuleName => "perimeter";
-    public string Description => "Spawns entities around the edge of home range";
+    public override string RuleName => "perimeter";
+    public override string Description => "Spawns entities around the edge of home range";
 
-    public Point3D GetPosition(PositioningContext context)
+    public override Point3D GetPosition(in PositioningContext context)
     {
         var spawner = context.Spawner;
         var map = context.Map;
@@ -302,7 +377,7 @@ public class PerimeterRule : IPositioningRule
         var homeRange = spawner.HomeRange;
         var spawnerLoc = spawner.Location;
 
-        for (var i = 0; i < context.MaxAttempts; i++)
+        for (var i = 0; i < PositioningContext.MaxAttempts; i++)
         {
             int x, y;
 
