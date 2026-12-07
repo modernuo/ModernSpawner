@@ -252,6 +252,10 @@ public class PositioningRulesTests
     [InlineData("notiles:3")]
     [InlineData("at_item:Gold")]
     [InlineData("at_item:0x4000001")]
+    [InlineData("tiles:0x3-0x6,17")]
+    [InlineData("items:0x1B72-0x1B7F")]
+    [InlineData("NOITEMS: 0x1363 , 5")]
+    [InlineData("items:0x4000")]
     [InlineData("  centered  ")]
     public void Parse_AcceptsEachRule(string text)
     {
@@ -279,6 +283,14 @@ public class PositioningRulesTests
     [InlineData("relative:2,3,")]
     [InlineData("absolute:0,0")]
     [InlineData("absolute:0,0,0")]
+    [InlineData("items:")]
+    [InlineData("items:5-3")]
+    [InlineData("items:0x10000")]
+    [InlineData("tiles:0x4000")]
+    [InlineData("items:3,")]
+    [InlineData("items:-")]
+    [InlineData("items:3-")]
+    [InlineData("noitems:")]
     [InlineData("")]
     [InlineData(null)]
     public void Parse_RefusesBadParameters(string text)
@@ -286,6 +298,29 @@ public class PositioningRulesTests
         Assert.False(PositioningRules.TryParse(text, out var rule, out var error));
         Assert.Null(rule);
         Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(5, true)]
+    [InlineData(10, true)]
+    [InlineData(0, false)]
+    [InlineData(6, false)]
+    [InlineData(11, false)]
+    public void IdRanges_Contains(int id, bool expected)
+    {
+        Assert.True(PositioningParameters.TryParseIdRanges("items", "1-3,10,2-5", PositioningParameters.MaxItemId, out var ranges, out var error), error);
+        Assert.Equal(expected, ranges.Contains(id));
+    }
+
+    [Fact]
+    public void Tiles_ExistingValues_StillParseAndMatchLand()
+    {
+        Assert.True(PositioningRules.TryParse("tiles:0x3,17", out _, out var error), error);
+        Assert.True(PositioningParameters.TryParseIdRanges("tiles", "0x3,17", PositioningParameters.MaxLandId, out var ranges, out error), error);
+        Assert.True(ranges.Contains(3));
+        Assert.True(ranges.Contains(17));
+        Assert.False(ranges.Contains(4));
     }
 
     [Fact]

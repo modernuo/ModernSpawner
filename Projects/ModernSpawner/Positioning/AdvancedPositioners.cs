@@ -440,7 +440,7 @@ public class TileFilterPositioner : IPositioningRule
 
     public bool TryParse(string parameters, out ParsedPositioningRule rule, out string error)
     {
-        if (!PositioningParameters.TryParseTileIds(RuleName, parameters, out var ids, out error))
+        if (!PositioningParameters.TryParseIdRanges(RuleName, parameters, PositioningParameters.MaxLandId, out var ids, out error))
         {
             rule = null;
             return false;
@@ -452,10 +452,10 @@ public class TileFilterPositioner : IPositioningRule
 
     private sealed class Parsed : ParsedPositioningRule
     {
-        private readonly int[] _tileIds;
+        private readonly IdRanges _tileIds;
         private readonly bool _include;
 
-        public Parsed(int[] tileIds, bool include)
+        public Parsed(IdRanges tileIds, bool include)
         {
             _tileIds = tileIds;
             _include = include;
@@ -481,7 +481,7 @@ public class TileFilterPositioner : IPositioningRule
 
                 var tileId = map.Tiles.GetLandTile(x, y).ID & TileData.MaxLandValue;
 
-                if (_tileIds.AsSpan().Contains(tileId) == _include)
+                if (_tileIds.Contains(tileId) == _include)
                 {
                     var z = map.GetAverageZ(x, y);
                     if (map.CanSpawnMobile(x, y, z))
@@ -492,6 +492,155 @@ public class TileFilterPositioner : IPositioningRule
             }
 
             return Point3D.Zero;
+        }
+    }
+}
+
+/// <summary>
+/// Filters spawn spots by item id, over statics and dynamic items (land is not looked at): <c>items:ids</c> spawns
+/// on top of a matching static or item, <c>noitems:ids</c> refuses any spot that has one. Ids are item ids, single or
+/// <c>lo-hi</c> ranges.
+/// </summary>
+public class ItemFilterPositioner : IPositioningRule
+{
+    private readonly bool _include;
+
+    public ItemFilterPositioner(string ruleName, bool include)
+    {
+        RuleName = ruleName;
+        _include = include;
+    }
+
+    public string RuleName { get; }
+
+    public string Description => _include
+        ? "Spawns on top of statics or items with specific item IDs (items:id1,lo-hi)"
+        : "Avoids spots with statics or items of specific item IDs (noitems:id1,lo-hi)";
+
+    public bool TryParse(string parameters, out ParsedPositioningRule rule, out string error)
+    {
+        if (!PositioningParameters.TryParseIdRanges(RuleName, parameters, PositioningParameters.MaxItemId, out var ids, out error))
+        {
+            rule = null;
+            return false;
+        }
+
+        rule = new Parsed(ids, _include);
+        return true;
+    }
+
+    private sealed class Parsed : ParsedPositioningRule
+    {
+        private readonly IdRanges _itemIds;
+        private readonly bool _include;
+
+        public Parsed(IdRanges itemIds, bool include)
+        {
+            _itemIds = itemIds;
+            _include = include;
+        }
+
+        public override Point3D GetPosition(in PositioningContext context)
+        {
+            var spawner = context.Spawner;
+            var map = context.Map;
+
+            if (spawner == null || map == null || map == Map.Internal)
+            {
+                return Point3D.Zero;
+            }
+
+            return _include ? FindOnMatch(spawner, map) : FindAwayFromMatch(spawner, map);
+        }
+
+        private Point3D FindOnMatch(ModernSpawner spawner, Map map)
+        {
+            // Matching items are usually few, so random tries would mostly miss: one pass over the area's items
+            // picks a usable one uniformly (reservoir sampling).
+            var found = Point3D.Zero;
+            var matches = 0;
+
+            foreach (var bounds in spawner.AreaRectangles)
+            {
+                foreach (var item in map.GetItemsInBounds(new Rectangle2D(bounds.Start.X, bounds.Start.Y, bounds.Width, bounds.Height)))
+                {
+                    if (!_itemIds.Contains(item.ItemID))
+                    {
+                        continue;
+                    }
+
+                    var top = item.Z + item.ItemData.Height;
+                    if (map.CanSpawnMobile(item.X, item.Y, top) && Utility.Random(++matches) == 0)
+                    {
+                        found = new Point3D(item.X, item.Y, top);
+                    }
+                }
+            }
+
+            if (matches > 0)
+            {
+                return found;
+            }
+
+            // Statics cannot be listed by id, so they are found by trying spots.
+            for (var i = 0; i < PositioningContext.MaxAttempts * 2; i++)
+            {
+                var point = spawner.RandomAreaPoint();
+                foreach (var tile in map.Tiles.GetStaticTiles(point.X, point.Y))
+                {
+                    if (_itemIds.Contains(tile.ID))
+                    {
+                        var top = tile.Z + tile.Height;
+                        if (map.CanSpawnMobile(point.X, point.Y, top))
+                        {
+                            return new Point3D(point.X, point.Y, top);
+                        }
+                    }
+                }
+            }
+
+            return Point3D.Zero;
+        }
+
+        private Point3D FindAwayFromMatch(ModernSpawner spawner, Map map)
+        {
+            for (var i = 0; i < PositioningContext.MaxAttempts; i++)
+            {
+                var point = spawner.RandomAreaPoint();
+                if (HasMatch(map, point.X, point.Y))
+                {
+                    continue;
+                }
+
+                var z = map.GetAverageZ(point.X, point.Y);
+                if (map.CanSpawnMobile(point.X, point.Y, z))
+                {
+                    return new Point3D(point.X, point.Y, z);
+                }
+            }
+
+            return Point3D.Zero;
+        }
+
+        private bool HasMatch(Map map, int x, int y)
+        {
+            foreach (var tile in map.Tiles.GetStaticTiles(x, y))
+            {
+                if (_itemIds.Contains(tile.ID))
+                {
+                    return true;
+                }
+            }
+
+            foreach (var item in map.GetItemsAt(x, y))
+            {
+                if (_itemIds.Contains(item.ItemID))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

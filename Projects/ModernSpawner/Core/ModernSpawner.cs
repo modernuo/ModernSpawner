@@ -1109,6 +1109,27 @@ public partial class ModernSpawner : Spawner
         );
     }
 
+    /// <summary>
+    /// The rectangles of the area this spawner spawns into, for rules that list what is in it. With no bounds, the
+    /// spawner's own tile.
+    /// </summary>
+    internal ReadOnlySpan<Rectangle3D> AreaRectangles
+    {
+        get
+        {
+            if (SpawnBounds == default)
+            {
+                _ownTileBounds = new Rectangle3D(X, Y, Z, 1, 1, 1);
+                return new ReadOnlySpan<Rectangle3D>(ref _ownTileBounds);
+            }
+
+            return GetAllSpawnBounds();
+        }
+    }
+
+    // Backing store for AreaRectangles' one-tile span, so it allocates nothing.
+    private Rectangle3D _ownTileBounds;
+
     private void ResetFillIndices()
     {
         _rowFillIndex = 0;
