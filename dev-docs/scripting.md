@@ -193,6 +193,10 @@ target.Home = spawner
 Paths bind when the script compiles, so a misspelled property on `spawner` or `entry` is a compile error.
 For `target` and `trigMob` the type is only known at run time, so a missing property is a runtime failure.
 
+The entry wizard's property builder writes its random rows as lines of this form at the top of OnSpawn,
+`target.Str = random(80, 120)`, and reads them back as rows. Edit such a line by hand and the builder adopts it;
+add anything to it (`+ 1`) and it becomes an ordinary line the builder leaves alone.
+
 ### 5.2 What may be reached
 
 - **On `target`, `trigMob` and anything reached through them**, a property is visible only if it carries
