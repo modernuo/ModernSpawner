@@ -20,6 +20,7 @@ public sealed class ScriptPerfTests : IDisposable
     private const string SpawnScript = "local h = random(1, 100); target.Hue = h; target.Name = \"x\"";
     private const int Iterations = 10_000;
     private const int BenchmarkIterations = 200_000;
+    private const int MeasuredRounds = 3;
 
     private static readonly double NanosecondsPerTick = 1_000_000_000.0 / Stopwatch.Frequency;
 
@@ -53,19 +54,22 @@ public sealed class ScriptPerfTests : IDisposable
             // One warm-up evaluation: JIT, frame pool and the property cache's first resolve.
             Assert.True(ScriptRunner.EvaluateCondition(script, _spawner, null, mobile));
 
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            var hits = 0;
-            for (var i = 0; i < Iterations; i++)
-            {
-                if (ScriptRunner.EvaluateCondition(script, _spawner, null, mobile))
+            var allocated = MinAllocatedPerRound(
+                () =>
                 {
-                    hits++;
+                    var hits = 0;
+                    for (var i = 0; i < Iterations; i++)
+                    {
+                        if (ScriptRunner.EvaluateCondition(script, _spawner, null, mobile))
+                        {
+                            hits++;
+                        }
+                    }
+
+                    return hits;
                 }
-            }
+            );
 
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-            Assert.Equal(Iterations, hits);
             Assert.Equal(0L, allocated);
         }
         finally
@@ -86,19 +90,22 @@ public sealed class ScriptPerfTests : IDisposable
         {
             Assert.Equal(ScriptResult.Completed, ScriptRunner.Run(script, _spawner, null, target, null));
 
-            var completed = 0;
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < Iterations; i++)
-            {
-                if (ScriptRunner.Run(script, _spawner, null, target, null) == ScriptResult.Completed)
+            var allocated = MinAllocatedPerRound(
+                () =>
                 {
-                    completed++;
+                    var completed = 0;
+                    for (var i = 0; i < Iterations; i++)
+                    {
+                        if (ScriptRunner.Run(script, _spawner, null, target, null) == ScriptResult.Completed)
+                        {
+                            completed++;
+                        }
+                    }
+
+                    return completed;
                 }
-            }
+            );
 
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-            Assert.Equal(Iterations, completed);
             Assert.Equal(0L, allocated);
         }
         finally
@@ -147,5 +154,27 @@ public sealed class ScriptPerfTests : IDisposable
         {
             target.Delete();
         }
+    }
+
+    /// <summary>
+    /// The fewest bytes this thread allocated across up to <see cref="MeasuredRounds" /> rounds of
+    /// <paramref name="round" />, which returns how many of its <see cref="Iterations" /> runs succeeded. Tier-up
+    /// and OSR fire on a timer, so on a slow runner their one-off work can land inside any single measured loop;
+    /// a real per-run allocation shows up in every round.
+    /// </summary>
+    private static long MinAllocatedPerRound(Func<int> round)
+    {
+        var min = long.MaxValue;
+        for (var r = 0; r < MeasuredRounds && min != 0; r++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var succeeded = round();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Equal(Iterations, succeeded);
+            min = Math.Min(min, allocated);
+        }
+
+        return min;
     }
 }
